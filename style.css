@@ -1281,6 +1281,109 @@ body {
   }
 }
 
+/* ================= MERCADO LIVRE 2026 (CUBAGEM & ALERTA DE DEGRAU) ================= */
+.ml-shipping-meta-box {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: var(--accent-blue);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ml-shipping-meta-box.is-cubed {
+  background: rgba(255, 176, 32, 0.1);
+  border-color: rgba(255, 176, 32, 0.35);
+  color: #fbbf24;
+}
+
+.ml-dimensions-row {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ml-dim-label {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.ml-dim-inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ml-dim-input {
+  width: 58px;
+  height: 28px;
+  padding: 4px 6px !important;
+  font-size: 11.5px !important;
+  text-align: center;
+}
+
+.ml-dim-grams {
+  width: 78px;
+  margin-left: 4px;
+}
+
+.ml-dim-x {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.ml-step-alert {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(245, 185, 66, 0.1);
+  border: 1px dashed rgba(245, 185, 66, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ml-step-alert-text {
+  flex: 1;
+  min-width: 200px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #fde68a;
+}
+
+.ml-step-alert-btn {
+  appearance: none;
+  border: 1px solid rgba(25, 217, 139, 0.45);
+  background: var(--accent-green);
+  color: #07090d;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.ml-step-alert-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
 /* ================= ABAS DE MODO DE ANEXO & LISTA MULTI-ARQUIVOS ================= */
 .upload-mode-bar {
   display: inline-flex;

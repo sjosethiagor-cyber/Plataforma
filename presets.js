@@ -22,44 +22,56 @@ export const FILAMENT_PROFILES = [
   { id: 'resina', name: 'Resina UV Standard (1L/kg)', defaultPrice: 120.00, density: 1.10 }
 ];
 
+// Faixas oficiais de peso cobrado no Mercado Livre 2026 (maior entre peso físico e cubado C×L×A÷6000)
+export const ML_WEIGHT_TIERS_GRAMS = [300, 500, 1000, 1500, 2000, 3000, 4000, 5000];
+
+// Matriz oficial Mercado Envios (ajuda/40538 — produtos novos, Full/Coleta/Agências, Reputação Verde/Líder)
+// Cada linha cruza a faixa de preço com os 8 degraus de peso acima (em R$).
+export const ML_SHIPPING_MATRIX_2026 = [
+  { minPrice: 0,   maxPrice: 19,       label: 'Abaixo de R$ 19',       rates: [5.65, 5.95, 6.05, 6.15, 6.25, 6.35, 6.45, 6.55] },
+  { minPrice: 19,  maxPrice: 49,       label: 'De R$ 19 a R$ 48,99',   rates: [6.85, 6.95, 7.15, 7.35, 7.45, 8.65, 8.75, 8.85] },
+  { minPrice: 49,  maxPrice: 79,       label: 'De R$ 49 a R$ 78,99',   rates: [8.15, 8.25, 8.45, 8.65, 8.75, 9.15, 9.75, 10.25] },
+  { minPrice: 79,  maxPrice: 100,      label: 'De R$ 79 a R$ 99,99',   rates: [12.95, 13.85, 14.45, 14.75, 15.05, 16.45, 17.85, 19.75] },
+  { minPrice: 100, maxPrice: 120,      label: 'De R$ 100 a R$ 119,99', rates: [14.95, 16.15, 16.85, 17.15, 17.65, 19.15, 20.75, 22.85] },
+  { minPrice: 120, maxPrice: 150,      label: 'De R$ 120 a R$ 149,99', rates: [16.95, 18.15, 19.05, 19.45, 19.85, 21.65, 23.35, 26.05] },
+  { minPrice: 150, maxPrice: 200,      label: 'De R$ 150 a R$ 199,99', rates: [19.05, 20.45, 21.35, 21.75, 22.25, 24.35, 26.35, 29.25] },
+  { minPrice: 200, maxPrice: Infinity, label: 'R$ 200 ou mais',        rates: [21.65, 23.25, 24.45, 25.45, 25.55, 27.05, 29.25, 32.45] }
+];
+
+export const ML_STEP_CEILINGS = [18.90, 48.90, 78.90, 99.90, 119.90, 149.90, 199.90];
+
 export const MARKETPLACE_CONFIG = {
   ml_premium: {
     id: 'ml_premium',
     name: 'Mercado Livre Premium',
-    badge: '19% + Fixo/Frete',
+    badge: '19% + Envio Tabela 2026',
     tag: 'ML',
     subTag: 'Premium',
     color: '#ffe600',
     commissionPercent: 19.0,
     freeShippingThreshold: 79.0,
-    fixedFeeUnderThreshold: 6.50,
-    shippingRatesByWeight: [
-      { maxGrams: 300, cost: 5.50 },
-      { maxGrams: 500, cost: 6.50 },
-      { maxGrams: 1000, cost: 9.80 },
-      { maxGrams: 2000, cost: 13.50 },
-      { maxGrams: 5000, cost: 18.00 }
-    ],
-    info: '19% de comissão. Produtos abaixo de R$ 79 têm taxa fixa de R$ 6,50. Acima de R$ 79 têm frete grátis obrigatório copago pelo vendedor.'
+    fixedFeeUnderThreshold: 8.15,
+    shippingRatesByWeight: ML_WEIGHT_TIERS_GRAMS.map((maxGrams, i) => ({
+      maxGrams,
+      cost: ML_SHIPPING_MATRIX_2026[3].rates[i]
+    })),
+    info: '19% de comissão + tabela oficial de envio 2026 por faixa de preço e peso cobrado (físico ou cubado).'
   },
   ml_classico: {
     id: 'ml_classico',
     name: 'Mercado Livre Clássico',
-    badge: '14% + Fixo/Frete',
+    badge: '14% + Envio Tabela 2026',
     tag: 'ML',
     subTag: 'Clássico',
     color: '#ffe600',
     commissionPercent: 14.0,
     freeShippingThreshold: 79.0,
-    fixedFeeUnderThreshold: 6.50,
-    shippingRatesByWeight: [
-      { maxGrams: 300, cost: 5.50 },
-      { maxGrams: 500, cost: 6.50 },
-      { maxGrams: 1000, cost: 9.80 },
-      { maxGrams: 2000, cost: 13.50 },
-      { maxGrams: 5000, cost: 18.00 }
-    ],
-    info: '14% de comissão média. Taxa fixa de R$ 6,50 abaixo de R$ 79, e frete copago acima de R$ 79.'
+    fixedFeeUnderThreshold: 8.15,
+    shippingRatesByWeight: ML_WEIGHT_TIERS_GRAMS.map((maxGrams, i) => ({
+      maxGrams,
+      cost: ML_SHIPPING_MATRIX_2026[3].rates[i]
+    })),
+    info: '14% de comissão + tabela oficial de envio 2026 por faixa de preço e peso cobrado (físico ou cubado).'
   },
   shopee_fge: {
     id: 'shopee_fge',

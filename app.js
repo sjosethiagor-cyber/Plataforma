@@ -30,6 +30,10 @@ const state = {
   dailyWorkingHours: 20,
   promoDiscountPercent: 10.0,
   customShipping: null,
+  packageLengthCm: 0,
+  packageWidthCm: 0,
+  packageHeightCm: 0,
+  packageExtraGrams: 0,
   fileUploaded: false,
   quantity: 1,
   batchPackagingType: 'single'
@@ -65,6 +69,14 @@ const elements = {
   diretaSubOptions: document.getElementById('direta-sub-options'),
   shopeeCpfToggle: document.getElementById('shopee-cpf-toggle'),
   mlCustomShippingInput: document.getElementById('ml-custom-shipping-input'),
+  mlShippingMetaBox: document.getElementById('ml-shipping-meta-box'),
+  mlPkgLength: document.getElementById('ml-pkg-length'),
+  mlPkgWidth: document.getElementById('ml-pkg-width'),
+  mlPkgHeight: document.getElementById('ml-pkg-height'),
+  mlPkgExtraGrams: document.getElementById('ml-pkg-extra-grams'),
+  mlStepAlert: document.getElementById('ml-step-alert'),
+  mlStepAlertText: document.getElementById('ml-step-alert-text'),
+  btnApplyMlStep: document.getElementById('btn-apply-ml-step'),
   diretaCardFeeBox: document.getElementById('direta-card-fee-box'),
   cardFeeInput: document.getElementById('card-fee-input'),
 
@@ -316,6 +328,10 @@ function syncStateFromInputs() {
     const v = elements.mlCustomShippingInput.value.trim();
     state.customShipping = v !== '' ? parseFloat(v) : null;
   }
+  if (elements.mlPkgLength) state.packageLengthCm = parseFloat(elements.mlPkgLength.value) || 0;
+  if (elements.mlPkgWidth) state.packageWidthCm = parseFloat(elements.mlPkgWidth.value) || 0;
+  if (elements.mlPkgHeight) state.packageHeightCm = parseFloat(elements.mlPkgHeight.value) || 0;
+  if (elements.mlPkgExtraGrams) state.packageExtraGrams = parseFloat(elements.mlPkgExtraGrams.value) || 0;
   if (elements.promoDiscountInput) {
     state.promoDiscountPercent = parseFloat(elements.promoDiscountInput.value) || 10.0;
   }
@@ -469,6 +485,12 @@ function updateCalculations() {
     if (elements.tagGoodActive) elements.tagGoodActive.style.display = 'none';
     if (elements.cardIdealPrice) elements.cardIdealPrice.classList.remove('active');
     if (elements.tagIdealActive) elements.tagIdealActive.style.display = 'none';
+    if (elements.mlStepAlert) elements.mlStepAlert.style.display = 'none';
+    if (elements.mlShippingMetaBox) {
+      elements.mlShippingMetaBox.classList.remove('is-cubed');
+      elements.mlShippingMetaBox.textContent =
+        'Tabela 2026 (Verde/Líder · Full/Coleta/Agências) · Informe peso ou arquivo para calcular a faixa exata.';
+    }
 
     // Reseta Donut, Matriz e Promoção para o estado de espera
     renderDonutChart(null, 0, false);
@@ -640,7 +662,11 @@ function updateCalculations() {
     const rawComm = effectivePrice * (commRate / 100);
     if (elements.detChannelRow1Label) elements.detChannelRow1Label.textContent = `Comissão (${commRate.toFixed(1)}%)`;
     if (elements.detChannelRow1Val) elements.detChannelRow1Val.textContent = engine.formatCurrency(rawComm);
-    if (elements.detChannelRow2Label) elements.detChannelRow2Label.textContent = 'Frete / Taxa Fixa';
+    if (elements.detChannelRow2Label) {
+      elements.detChannelRow2Label.textContent = result.shippingMeta
+        ? `Envio ML (${result.shippingMeta.weightBandLabel})`
+        : 'Envio ML (Manual)';
+    }
     if (elements.detChannelRow2Val) elements.detChannelRow2Val.textContent = engine.formatCurrency(result.shippingCost);
   } else if (mpKey === 'tiktok_shop') {
     if (elements.detChannelHeader) elements.detChannelHeader.textContent = 'DETALHE TIKTOK SHOP';
@@ -706,6 +732,37 @@ function updateCalculations() {
       elements.batchActiveBadge.textContent = `Kit ${state.quantity} un`;
     } else {
       elements.batchActiveBadge.style.display = 'none';
+    }
+  }
+
+  // 6b. Faixa oficial 2026 & Alerta de Degrau Mercado Livre
+  if (elements.mlShippingMetaBox) {
+    if (result.shippingMeta) {
+      const meta = result.shippingMeta;
+      elements.mlShippingMetaBox.classList.toggle('is-cubed', Boolean(meta.isCubedHigher));
+      const weightOrigin = meta.isCubedHigher
+        ? `Cubado ${meta.volumetricGrams}g (maior que ${meta.physicalGrams}g físico)`
+        : `Físico ${meta.physicalGrams}g`;
+      elements.mlShippingMetaBox.textContent = `Tabela ML 2026: ${weightOrigin} · Faixa ${meta.weightBandLabel} · ${meta.priceBandLabel} → Envio ${engine.formatCurrency(result.shippingCost)}`;
+    } else if (mpKey === 'ml_premium' || mpKey === 'ml_classico') {
+      elements.mlShippingMetaBox.classList.remove('is-cubed');
+      elements.mlShippingMetaBox.textContent = `Envio manual ativo: ${engine.formatCurrency(result.shippingCost)} (limpe o campo abaixo para voltar à tabela oficial 2026).`;
+    }
+  }
+
+  if (elements.mlStepAlert) {
+    const stepAlert = engine.analyzeMercadoLivreStep(effectivePrice, kitInputs);
+    if (stepAlert) {
+      elements.mlStepAlert.style.display = 'flex';
+      if (elements.mlStepAlertText) {
+        elements.mlStepAlertText.innerHTML = `<strong>⚠️ Degrau de Frete ML:</strong> A ${engine.formatCurrency(stepAlert.currentPrice)}, o envio sobe para <strong>${engine.formatCurrency(stepAlert.currentShipping)}</strong> e o lucro cai para ${engine.formatCurrency(stepAlert.currentProfit)}. Vendendo a <strong>${engine.formatCurrency(stepAlert.betterPrice)}</strong> (${stepAlert.betterBandLabel}), o envio cai para <strong>${engine.formatCurrency(stepAlert.betterShipping)}</strong> e você ganha <strong>+${engine.formatCurrency(stepAlert.profitGain)}/un</strong> no bolso!`;
+      }
+      if (elements.btnApplyMlStep) {
+        elements.btnApplyMlStep.setAttribute('data-apply-price', stepAlert.betterPrice.toFixed(2));
+        elements.btnApplyMlStep.textContent = `Aplicar ${engine.formatCurrency(stepAlert.betterPrice)}`;
+      }
+    } else {
+      elements.mlStepAlert.style.display = 'none';
     }
   }
 
@@ -1424,6 +1481,10 @@ function resetCalculation() {
 
   state.isCpfShopee = false;
   state.customShipping = null;
+  state.packageLengthCm = 0;
+  state.packageWidthCm = 0;
+  state.packageHeightCm = 0;
+  state.packageExtraGrams = 0;
   state.promoDiscountPercent = 10.0;
   state.cardFeePercentDirect = 3.5;
 
@@ -1438,6 +1499,10 @@ function resetCalculation() {
 
   if (elements.shopeeCpfToggle) elements.shopeeCpfToggle.checked = false;
   if (elements.mlCustomShippingInput) elements.mlCustomShippingInput.value = '';
+  if (elements.mlPkgLength) elements.mlPkgLength.value = '';
+  if (elements.mlPkgWidth) elements.mlPkgWidth.value = '';
+  if (elements.mlPkgHeight) elements.mlPkgHeight.value = '';
+  if (elements.mlPkgExtraGrams) elements.mlPkgExtraGrams.value = '';
   if (elements.cardFeeInput) elements.cardFeeInput.value = '3.5';
   if (elements.promoDiscountInput) elements.promoDiscountInput.value = '10';
 
@@ -1554,6 +1619,10 @@ function loadCalculation(id) {
   if (elements.mlCustomShippingInput) {
     elements.mlCustomShippingInput.value = state.customShipping !== null && state.customShipping !== undefined ? state.customShipping : '';
   }
+  if (elements.mlPkgLength) elements.mlPkgLength.value = state.packageLengthCm || '';
+  if (elements.mlPkgWidth) elements.mlPkgWidth.value = state.packageWidthCm || '';
+  if (elements.mlPkgHeight) elements.mlPkgHeight.value = state.packageHeightCm || '';
+  if (elements.mlPkgExtraGrams) elements.mlPkgExtraGrams.value = state.packageExtraGrams || '';
   if (elements.cardFeeInput) {
     elements.cardFeeInput.value = state.cardFeePercentDirect || 3.5;
   }
@@ -1992,8 +2061,24 @@ function setupEventListeners() {
     elements.batchQtyInput,
     elements.cardFeeInput,
     elements.mlCustomShippingInput,
+    elements.mlPkgLength,
+    elements.mlPkgWidth,
+    elements.mlPkgHeight,
+    elements.mlPkgExtraGrams,
     elements.promoDiscountInput
   ].filter(Boolean);
+
+  if (elements.btnApplyMlStep) {
+    elements.btnApplyMlStep.addEventListener('click', () => {
+      const nextPrice = parseFloat(elements.btnApplyMlStep.getAttribute('data-apply-price'));
+      if (!nextPrice || nextPrice <= 0) return;
+      if (elements.modePriceBtn) elements.modePriceBtn.click();
+      if (elements.salePriceInput) elements.salePriceInput.value = nextPrice.toFixed(2);
+      state.salePrice = nextPrice;
+      updateCalculations();
+      showToast(`Preço ajustado para ${engine.formatCurrency(nextPrice)} para maximizar o lucro no ML!`, '💡');
+    });
+  }
 
   liveInputs.forEach(input => {
     input.addEventListener('input', () => updateCalculations());

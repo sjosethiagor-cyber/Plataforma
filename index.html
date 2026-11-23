@@ -407,19 +407,33 @@
 
           <!-- Sub-opções simples -->
           <div id="ml-sub-options" class="mp-sub-options">
-            <span style="font-weight: 700; color: #fff;">Modalidade ML:</span>
+            <span style="font-weight: 700; color: #fff;">Modalidade ML (Tabela Oficial 2026):</span>
             <div class="radio-group">
               <label class="radio-label">
                 <input type="radio" name="ml-tier" value="ml_premium" checked>
-                <span>Premium (19% + taxas)</span>
+                <span>Premium (19% + envio)</span>
               </label>
               <label class="radio-label">
                 <input type="radio" name="ml-tier" value="ml_classico">
-                <span>Clássico (14% + taxas)</span>
+                <span>Clássico (14% + envio)</span>
               </label>
             </div>
+            <div id="ml-shipping-meta-box" class="ml-shipping-meta-box">
+              Tabela 2026 (Verde/Líder · Full/Coleta/Agências) · Informe peso ou arquivo para calcular a faixa exata.
+            </div>
+            <div class="ml-dimensions-row">
+              <span class="ml-dim-label">📦 Caixa (opcional p/ peso cubado C×L×A÷6000):</span>
+              <div class="ml-dim-inputs">
+                <input type="number" id="ml-pkg-length" class="form-input ml-dim-input" min="0" max="200" step="1" placeholder="C cm" title="Comprimento da caixa em cm">
+                <span class="ml-dim-x">×</span>
+                <input type="number" id="ml-pkg-width" class="form-input ml-dim-input" min="0" max="200" step="1" placeholder="L cm" title="Largura da caixa em cm">
+                <span class="ml-dim-x">×</span>
+                <input type="number" id="ml-pkg-height" class="form-input ml-dim-input" min="0" max="200" step="1" placeholder="A cm" title="Altura da caixa em cm">
+                <input type="number" id="ml-pkg-extra-grams" class="form-input ml-dim-input ml-dim-grams" min="0" max="5000" step="10" placeholder="+g caixa" title="Peso extra da caixa/papelão em gramas">
+              </div>
+            </div>
             <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-subtle); width: 100%; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
-              <span style="font-size: 11.5px; color: var(--text-dim);">Sobrescrever frete/taxa fixa (opcional):</span>
+              <span style="font-size: 11.5px; color: var(--text-dim);">Sobrescrever envio manualmente (Flex / Reputação Amarela):</span>
               <div class="input-wrapper" style="width: 120px;">
                 <span class="input-prefix" style="font-size: 11px;">R$</span>
                 <input type="number" id="ml-custom-shipping-input" class="form-input has-prefix" step="0.50" min="0" placeholder="Automático" style="padding: 4px 8px; height: 28px; font-size: 12px;">
@@ -525,10 +539,17 @@
                 <button type="button" class="quick-pill price-pill" data-price="24.90">R$ 24,90</button>
                 <button type="button" class="quick-pill price-pill" data-price="29.90">R$ 29,90</button>
                 <button type="button" class="quick-pill price-pill" data-price="39.90">R$ 39,90</button>
-                <button type="button" class="quick-pill price-pill" data-price="49.90">R$ 49,90</button>
-                <button type="button" class="quick-pill price-pill" data-price="79.90">R$ 79,90</button>
+                <button type="button" class="quick-pill price-pill" data-price="48.90">R$ 48,90</button>
+                <button type="button" class="quick-pill price-pill" data-price="78.90">R$ 78,90</button>
+                <button type="button" class="quick-pill price-pill" data-price="99.90">R$ 99,90</button>
               </div>
             </div>
+          </div>
+
+          <!-- Alerta de Armadilha de Degrau ML (ex.: R$ 79+) -->
+          <div id="ml-step-alert" class="ml-step-alert" style="display: none;">
+            <div class="ml-step-alert-text" id="ml-step-alert-text"></div>
+            <button type="button" id="btn-apply-ml-step" class="ml-step-alert-btn">Aplicar</button>
           </div>
 
           <!-- SUGESTÕES RÁPIDAS DE PREÇO (BOM PREÇO vs PREÇO IDEAL) -->

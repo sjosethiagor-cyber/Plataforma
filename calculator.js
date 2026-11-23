@@ -1,4 +1,11 @@
-import { PRINTER_PROFILES, FILAMENT_PROFILES, MARKETPLACE_CONFIG } from './presets.js';
+import {
+  PRINTER_PROFILES,
+  FILAMENT_PROFILES,
+  MARKETPLACE_CONFIG,
+  ML_WEIGHT_TIERS_GRAMS,
+  ML_SHIPPING_MATRIX_2026,
+  ML_STEP_CEILINGS,
+} from './presets.js';
 
 export class PricingEngine {
   constructor() {
@@ -47,6 +54,62 @@ export class PricingEngine {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1
     }) + '%';
+  }
+
+  /**
+   * Calcula o peso cobrado pelo Mercado Livre: maior entre peso físico (peça + embalagem)
+   * e peso cubado (Comprimento × Largura × Altura em cm ÷ 6.000).
+   */
+  getBillableWeightDetails(inputs = {}) {
+    const pieceGrams = Math.max(0, Number(inputs.weightGrams) || 0);
+    const extraGrams = Math.max(0, Number(inputs.packageExtraGrams) || 0);
+    const physicalGrams = pieceGrams + extraGrams;
+
+    const length = Math.max(0, Number(inputs.packageLengthCm) || 0);
+    const width = Math.max(0, Number(inputs.packageWidthCm) || 0);
+    const height = Math.max(0, Number(inputs.packageHeightCm) || 0);
+    const volumetricGrams =
+      length > 0 && width > 0 && height > 0
+        ? Math.round(((length * width * height) / 6000) * 1000)
+        : 0;
+
+    const billableGrams = Math.max(physicalGrams, volumetricGrams);
+    return {
+      physicalGrams,
+      volumetricGrams,
+      billableGrams,
+      isCubedHigher: volumetricGrams > physicalGrams,
+    };
+  }
+
+  /**
+   * Retorna o custo exato de envio do Mercado Livre (Tabela Oficial 2026 — ajuda/40538)
+   * cruzando faixa de preço × peso cobrado.
+   */
+  getMercadoLivreShippingInfo(price, inputs = {}) {
+    const weightInfo = this.getBillableWeightDetails(inputs);
+    const w = weightInfo.billableGrams;
+    let weightIdx = ML_WEIGHT_TIERS_GRAMS.findIndex((maxG) => w <= maxG);
+    if (weightIdx === -1) weightIdx = ML_WEIGHT_TIERS_GRAMS.length - 1;
+
+    const tierMaxGrams = ML_WEIGHT_TIERS_GRAMS[weightIdx];
+    const prevMaxGrams = weightIdx === 0 ? 0 : ML_WEIGHT_TIERS_GRAMS[weightIdx - 1];
+    const weightBandLabel =
+      weightIdx === 0
+        ? `Até ${tierMaxGrams}g`
+        : `${prevMaxGrams >= 1000 ? `${prevMaxGrams / 1000}kg` : `${prevMaxGrams}g`} a ${tierMaxGrams >= 1000 ? `${tierMaxGrams / 1000}kg` : `${tierMaxGrams}g`}`;
+
+    const safePrice = Math.max(0, Number(price) || 0);
+    const priceRow =
+      ML_SHIPPING_MATRIX_2026.find((row) => safePrice < row.maxPrice) ||
+      ML_SHIPPING_MATRIX_2026[ML_SHIPPING_MATRIX_2026.length - 1];
+
+    return {
+      cost: priceRow.rates[weightIdx],
+      priceBandLabel: priceRow.label,
+      weightBandLabel,
+      ...weightInfo,
+    };
   }
 
   /**
@@ -104,6 +167,7 @@ export class PricingEngine {
     let marketplaceFee = 0;
     let shippingCost = 0;
     let marketplaceDetailName = '';
+    let shippingMeta = null;
 
     const mp = MARKETPLACE_CONFIG[marketplaceKey] || MARKETPLACE_CONFIG.ml_premium;
 
@@ -115,16 +179,8 @@ export class PricingEngine {
       if (customShipping !== null && customShipping !== undefined && customShipping !== '') {
         shippingCost = Number(customShipping);
       } else {
-        if (price < mp.freeShippingThreshold) {
-          // Abaixo de R$ 79: Taxa fixa unitária
-          shippingCost = mp.fixedFeeUnderThreshold;
-        } else {
-          // Acima de R$ 79: Frete grátis obrigatório subsidiado pago pelo vendedor
-          const weight = Number(weightGrams);
-          const rateObj = mp.shippingRatesByWeight.find(r => weight <= r.maxGrams) ||
-            mp.shippingRatesByWeight[mp.shippingRatesByWeight.length - 1];
-          shippingCost = rateObj.cost;
-        }
+        shippingMeta = this.getMercadoLivreShippingInfo(price, inputs);
+        shippingCost = shippingMeta.cost;
       }
     } else if (marketplaceKey === 'shopee_fge' || marketplaceKey === 'shopee_padrao') {
       const commRate = mp.commissionPercent / 100;
@@ -172,6 +228,7 @@ export class PricingEngine {
       marketplaceFee,
       marketplaceDetailName,
       shippingCost,
+      shippingMeta,
       totalDeductions,
       netProfit,
       netMarginPercent
@@ -179,12 +236,47 @@ export class PricingEngine {
   }
 
   /**
-   * Encontra o Preço de Venda ideal para atingir a Margem Desejada
-   * Utiliza busca binária iterativa com precisão de centavos
+   * Encontra o Preço de Venda ideal para atingir a Margem Desejada.
+   * No Mercado Livre, resolve por faixas contínuas para evitar distorções nos degraus (R$ 49, R$ 79, R$ 100...).
    */
   findPriceForTargetMargin(targetMargin, inputs) {
     const targetM = Number(targetMargin);
     if (targetM >= 95) return 999.0;
+
+    const isMlAuto =
+      (inputs.marketplaceKey === 'ml_premium' || inputs.marketplaceKey === 'ml_classico') &&
+      (inputs.customShipping === null || inputs.customShipping === undefined || inputs.customShipping === '');
+
+    if (isMlAuto) {
+      for (const row of ML_SHIPPING_MATRIX_2026) {
+        const minP = Math.max(1.0, row.minPrice);
+        const maxP = Number.isFinite(row.maxPrice) ? Math.round((row.maxPrice - 0.01) * 100) / 100 : 5000.0;
+        const maxRes = this.computeCostsForPrice(maxP, inputs);
+        if (maxRes.netMarginPercent < targetM) {
+          continue;
+        }
+
+        let low = minP;
+        let high = maxP;
+        let best = maxP;
+        for (let iter = 0; iter < 36; iter++) {
+          const mid = (low + high) / 2;
+          const res = this.computeCostsForPrice(mid, inputs);
+          if (res.netMarginPercent < targetM) {
+            low = mid;
+          } else {
+            best = mid;
+            high = mid;
+          }
+        }
+        const rounded = Math.min(maxP, Math.ceil(best * 100) / 100);
+        if (this.computeCostsForPrice(rounded, inputs).netMarginPercent >= targetM) {
+          return rounded;
+        }
+        return maxP;
+      }
+      return 5000.0;
+    }
 
     let low = 1.0;
     let high = 5000.0;
@@ -207,12 +299,67 @@ export class PricingEngine {
 
   /**
    * Arredonda para preço comercial atraente (.90) garantindo a margem
+   * sem cruzar acidentalmente um degrau de frete do Mercado Livre.
    */
-  roundCommercialPrice(val) {
+  roundCommercialPrice(val, inputs = null) {
     if (!val || val <= 0) return 0;
     const floorVal = Math.floor(val);
     const cand = floorVal + 0.90;
-    return cand >= val ? cand : floorVal + 1.90;
+    let rounded = cand >= val ? cand : floorVal + 1.90;
+
+    if (
+      inputs &&
+      (inputs.marketplaceKey === 'ml_premium' || inputs.marketplaceKey === 'ml_classico') &&
+      (inputs.customShipping === null || inputs.customShipping === undefined || inputs.customShipping === '')
+    ) {
+      const crossedRow = ML_SHIPPING_MATRIX_2026.find(
+        (r) => Number.isFinite(r.maxPrice) && val < r.maxPrice && rounded >= r.maxPrice
+      );
+      if (crossedRow) {
+        rounded = Math.round((crossedRow.maxPrice - 0.10) * 100) / 100;
+      }
+    }
+
+    return rounded;
+  }
+
+  /**
+   * Detecta "armadilhas de degrau" no Mercado Livre (ex.: vender a R$ 82 dá menos lucro que a R$ 78,90).
+   */
+  analyzeMercadoLivreStep(price, inputs) {
+    if (
+      !price ||
+      price <= 0 ||
+      (inputs.marketplaceKey !== 'ml_premium' && inputs.marketplaceKey !== 'ml_classico') ||
+      (inputs.customShipping !== null && inputs.customShipping !== undefined && inputs.customShipping !== '')
+    ) {
+      return null;
+    }
+
+    const currentResult = this.computeCostsForPrice(price, inputs);
+    let bestOption = null;
+
+    for (const ceiling of ML_STEP_CEILINGS) {
+      if (price > ceiling && price <= ceiling + 18) {
+        const altResult = this.computeCostsForPrice(ceiling, inputs);
+        const profitGain = altResult.netProfit - currentResult.netProfit;
+        if (profitGain > 0.05 && (!bestOption || altResult.netProfit > bestOption.betterProfit)) {
+          bestOption = {
+            betterPrice: ceiling,
+            currentPrice: price,
+            currentProfit: currentResult.netProfit,
+            betterProfit: altResult.netProfit,
+            profitGain,
+            currentShipping: currentResult.shippingCost,
+            betterShipping: altResult.shippingCost,
+            currentBandLabel: currentResult.shippingMeta?.priceBandLabel || '',
+            betterBandLabel: altResult.shippingMeta?.priceBandLabel || '',
+          };
+        }
+      }
+    }
+
+    return bestOption;
   }
 
   /**
@@ -299,12 +446,12 @@ export class PricingEngine {
 
     // 1. Bom Preço para Internet (Giro Rápido / Competitivo): ~38% de margem líquida
     const rawGood = this.findPriceForTargetMargin(38, kitInputs);
-    const goodPrice = this.roundCommercialPrice(rawGood);
+    const goodPrice = this.roundCommercialPrice(rawGood, kitInputs);
     const resultGood = this.computeCostsForPrice(goodPrice, kitInputs);
 
     // 2. Preço Ideal (Margem Máxima Recomendada 3D): ~52% de margem líquida
     const rawIdeal = this.findPriceForTargetMargin(52, kitInputs);
-    const idealPrice = this.roundCommercialPrice(rawIdeal);
+    const idealPrice = this.roundCommercialPrice(rawIdeal, kitInputs);
     const resultIdeal = this.computeCostsForPrice(idealPrice, kitInputs);
 
     return {
