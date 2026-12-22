@@ -157,9 +157,11 @@ export class PricingEngine {
     const totalHours = Math.max(0.01, Number(printHours) + Number(printMinutes) / 60);
 
     // 1. Custo do filamento (incluindo margem de perda se houver)
+    const effectiveLossPercent = Math.max(0, Number(lossMarginPercent) || 0);
     const rawFilamentCost = (Number(weightGrams) / 1000) * Number(filamentPriceKg);
-    const lossMultiplier = 1 + (Number(lossMarginPercent) / 100);
+    const lossMultiplier = 1 + (effectiveLossPercent / 100);
     const filamentCost = rawFilamentCost * lossMultiplier;
+    const lossCost = filamentCost - rawFilamentCost;
 
     // 2. Custo de energia elétrica
     // Consumo kWh = (Watts * horas) / 1000
@@ -237,6 +239,9 @@ export class PricingEngine {
     return {
       price,
       totalHours,
+      rawFilamentCost,
+      lossMarginPercent: effectiveLossPercent,
+      lossCost,
       filamentCost,
       electricityCost,
       packagingCost: packCost,

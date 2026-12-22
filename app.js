@@ -165,6 +165,11 @@ const elements = {
   detFilamentoDeduction: document.getElementById('det-filamento-deduction'),
   detFilamentoPercent: document.getElementById('det-filamento-percent'),
   detFilamentoBalance: document.getElementById('det-filamento-balance'),
+  cascadeRowPerda: document.getElementById('cascade-row-perda'),
+  detPerdaLabel: document.getElementById('det-perda-label'),
+  detPerdaDeduction: document.getElementById('det-perda-deduction'),
+  detPerdaPercent: document.getElementById('det-perda-percent'),
+  detPerdaBalance: document.getElementById('det-perda-balance'),
   detEmbalagemDeduction: document.getElementById('det-embalagem-deduction'),
   detEmbalagemPercent: document.getElementById('det-embalagem-percent'),
   detEmbalagemBalance: document.getElementById('det-embalagem-balance'),
@@ -508,6 +513,7 @@ function updateCalculations() {
     if (elements.detFilamentoDeduction) elements.detFilamentoDeduction.textContent = '- R$ 0,00';
     if (elements.detFilamentoPercent) elements.detFilamentoPercent.textContent = '0.0%';
     if (elements.detFilamentoBalance) elements.detFilamentoBalance.textContent = '= R$ 0,00';
+    if (elements.cascadeRowPerda) elements.cascadeRowPerda.style.display = 'none';
 
     if (elements.detEmbalagemDeduction) elements.detEmbalagemDeduction.textContent = '- R$ 0,00';
     if (elements.detEmbalagemPercent) elements.detEmbalagemPercent.textContent = '0.0% do preço';
@@ -608,10 +614,15 @@ function updateCalculations() {
   const energiaPct = effectivePrice > 0 ? (energiaCost / effectivePrice) * 100 : 0;
   const bal3 = Math.max(0, bal2 - energiaCost);
 
-  // d) Filamento
+  // d) Filamento puro da peça + e) Perda/falhas (% sobre filamento)
   const filamentoCost = result.filamentCost;
-  const filamentoPct = effectivePrice > 0 ? (filamentoCost / effectivePrice) * 100 : 0;
-  const bal4 = Math.max(0, bal3 - filamentoCost);
+  const rawFilamentoCost = result.rawFilamentCost ?? filamentoCost;
+  const perdaCost = result.lossCost ?? 0;
+  const perdaPctConfig = result.lossMarginPercent ?? state.lossMarginPercent ?? 5;
+  const rawFilamentoPct = effectivePrice > 0 ? (rawFilamentoCost / effectivePrice) * 100 : 0;
+  const perdaPctOfPrice = effectivePrice > 0 ? (perdaCost / effectivePrice) * 100 : 0;
+  const bal4Raw = Math.max(0, bal3 - rawFilamentoCost);
+  const bal4 = Math.max(0, bal4Raw - perdaCost);
 
   // e) Embalagem (valor fixo puro, separado de insumos e bico/máquina)
   const embalagemCost = result.packagingCost;
@@ -641,9 +652,22 @@ function updateCalculations() {
   if (elements.detEnergiaPercent) elements.detEnergiaPercent.textContent = `${energiaPct.toFixed(1)}% do preço`;
   if (elements.detEnergiaBalance) elements.detEnergiaBalance.textContent = `= ${engine.formatCurrency(bal3)}`;
 
-  if (elements.detFilamentoDeduction) elements.detFilamentoDeduction.textContent = `- ${engine.formatCurrency(filamentoCost)}`;
-  if (elements.detFilamentoPercent) elements.detFilamentoPercent.textContent = `${filamentoPct.toFixed(1)}% do preço`;
-  if (elements.detFilamentoBalance) elements.detFilamentoBalance.textContent = `= ${engine.formatCurrency(bal4)}`;
+  if (elements.detFilamentoDeduction) elements.detFilamentoDeduction.textContent = `- ${engine.formatCurrency(rawFilamentoCost)}`;
+  if (elements.detFilamentoPercent) elements.detFilamentoPercent.textContent = `valor da peça · ${rawFilamentoPct.toFixed(1)}% do preço`;
+  if (elements.detFilamentoBalance) elements.detFilamentoBalance.textContent = `= ${engine.formatCurrency(bal4Raw)}`;
+
+  if (elements.cascadeRowPerda) {
+    const showPerda = perdaPctConfig > 0 || perdaCost > 0;
+    elements.cascadeRowPerda.style.display = showPerda ? '' : 'none';
+    if (elements.detPerdaLabel) {
+      elements.detPerdaLabel.textContent = `Perda / falhas (${Number(perdaPctConfig).toFixed(perdaPctConfig % 1 === 0 ? 0 : 1)}%)`;
+    }
+    if (elements.detPerdaDeduction) elements.detPerdaDeduction.textContent = `- ${engine.formatCurrency(perdaCost)}`;
+    if (elements.detPerdaPercent) {
+      elements.detPerdaPercent.textContent = `${Number(perdaPctConfig).toFixed(1)}% sobre filamento · ${perdaPctOfPrice.toFixed(1)}% do preço`;
+    }
+    if (elements.detPerdaBalance) elements.detPerdaBalance.textContent = `= ${engine.formatCurrency(bal4)}`;
+  }
 
   if (elements.detEmbalagemDeduction) elements.detEmbalagemDeduction.textContent = `- ${engine.formatCurrency(embalagemCost)}`;
   if (elements.detEmbalagemPercent) {
