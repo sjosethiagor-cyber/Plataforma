@@ -656,7 +656,7 @@
               <!-- Energia elétrica -->
               <div class="cascade-item" id="cascade-row-energia">
                 <div class="cascade-main-row">
-                  <span class="cascade-label"><span class="cascade-branch">└─</span> Energia eletrica</span>
+                  <span class="cascade-label"><span class="cascade-branch">└─</span> Energia elétrica</span>
                   <span class="cascade-deduction negative mono" id="det-energia-deduction">- R$ 0,00</span>
                 </div>
                 <div class="cascade-sub-row">
@@ -677,15 +677,39 @@
                 </div>
               </div>
 
-              <!-- Embalagem -->
+              <!-- Embalagem (valor fixo puro) -->
               <div class="cascade-item" id="cascade-row-embalagem">
                 <div class="cascade-main-row">
-                  <span class="cascade-label"><span class="cascade-branch">└─</span> Embalagem</span>
+                  <span class="cascade-label"><span class="cascade-branch">└─</span> Embalagem <small style="color:var(--text-dim);font-weight:500;">(fixo)</small></span>
                   <span class="cascade-deduction negative mono" id="det-embalagem-deduction">- R$ 0,00</span>
                 </div>
                 <div class="cascade-sub-row">
-                  <span class="cascade-percent mono" id="det-embalagem-percent">0.0%</span>
+                  <span class="cascade-percent mono" id="det-embalagem-percent">0.0% do preço</span>
                   <span class="cascade-balance mono" id="det-embalagem-balance">= R$ 0,00</span>
+                </div>
+              </div>
+
+              <!-- Insumos Extras (separado da embalagem) -->
+              <div class="cascade-item" id="cascade-row-insumos" style="display: none;">
+                <div class="cascade-main-row">
+                  <span class="cascade-label"><span class="cascade-branch">└─</span> Insumos extras <small style="color:var(--text-dim);font-weight:500;">(fixo)</small></span>
+                  <span class="cascade-deduction negative mono" id="det-insumos-deduction">- R$ 0,00</span>
+                </div>
+                <div class="cascade-sub-row">
+                  <span class="cascade-percent mono" id="det-insumos-percent">0.0% do preço</span>
+                  <span class="cascade-balance mono" id="det-insumos-balance">= R$ 0,00</span>
+                </div>
+              </div>
+
+              <!-- Bico & Manutenção / Depreciação (separado da embalagem) -->
+              <div class="cascade-item" id="cascade-row-depreciacao" style="display: none;">
+                <div class="cascade-main-row">
+                  <span class="cascade-label"><span class="cascade-branch">└─</span> Bico & manutenção <small style="color:var(--text-dim);font-weight:500;">(R$/hora)</small></span>
+                  <span class="cascade-deduction negative mono" id="det-depreciacao-deduction">- R$ 0,00</span>
+                </div>
+                <div class="cascade-sub-row">
+                  <span class="cascade-percent mono" id="det-depreciacao-percent">0.0% do preço</span>
+                  <span class="cascade-balance mono" id="det-depreciacao-balance">= R$ 0,00</span>
                 </div>
               </div>
             </div>

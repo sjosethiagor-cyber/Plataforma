@@ -168,6 +168,14 @@ const elements = {
   detEmbalagemDeduction: document.getElementById('det-embalagem-deduction'),
   detEmbalagemPercent: document.getElementById('det-embalagem-percent'),
   detEmbalagemBalance: document.getElementById('det-embalagem-balance'),
+  cascadeRowInsumos: document.getElementById('cascade-row-insumos'),
+  detInsumosDeduction: document.getElementById('det-insumos-deduction'),
+  detInsumosPercent: document.getElementById('det-insumos-percent'),
+  detInsumosBalance: document.getElementById('det-insumos-balance'),
+  cascadeRowDepreciacao: document.getElementById('cascade-row-depreciacao'),
+  detDepreciacaoDeduction: document.getElementById('det-depreciacao-deduction'),
+  detDepreciacaoPercent: document.getElementById('det-depreciacao-percent'),
+  detDepreciacaoBalance: document.getElementById('det-depreciacao-balance'),
   detTotalCustos: document.getElementById('det-total-custos'),
   detEnergiaFilamento: document.getElementById('det-energia-filamento'),
   detLucroHourly: document.getElementById('det-lucro-hourly'),
@@ -331,9 +339,15 @@ function syncStateFromInputs() {
   if (elements.hoursInput) state.printHours = parseInt(elements.hoursInput.value, 10) || 0;
   if (elements.minutesInput) state.printMinutes = parseInt(elements.minutesInput.value, 10) || 0;
   if (elements.kwhCostInput) state.costPerKwh = parseFloat(elements.kwhCostInput.value) || 0.85;
-  if (elements.packagingInput) state.packagingCost = parseFloat(elements.packagingInput.value) || 1.50;
-  if (elements.insumosInput) state.extraInsumosCost = parseFloat(elements.insumosInput.value) || 0;
-  if (elements.machineCostInput) state.machineHourCost = parseFloat(elements.machineCostInput.value) || 0.50;
+  if (elements.packagingInput) {
+    const rawPack = elements.packagingInput.value.trim();
+    state.packagingCost = rawPack === '' ? 0 : Math.max(0, parseFloat(rawPack) || 0);
+  }
+  if (elements.insumosInput) state.extraInsumosCost = Math.max(0, parseFloat(elements.insumosInput.value) || 0);
+  if (elements.machineCostInput) {
+    const rawMach = elements.machineCostInput.value.trim();
+    state.machineHourCost = rawMach === '' ? 0 : Math.max(0, parseFloat(rawMach) || 0);
+  }
   if (elements.taxPercentInput) state.taxPercent = parseFloat(elements.taxPercentInput.value) || 0;
   if (elements.lossPercentInput) {
     const rawLoss = elements.lossPercentInput.value.trim();
@@ -496,8 +510,10 @@ function updateCalculations() {
     if (elements.detFilamentoBalance) elements.detFilamentoBalance.textContent = '= R$ 0,00';
 
     if (elements.detEmbalagemDeduction) elements.detEmbalagemDeduction.textContent = '- R$ 0,00';
-    if (elements.detEmbalagemPercent) elements.detEmbalagemPercent.textContent = '0.0%';
+    if (elements.detEmbalagemPercent) elements.detEmbalagemPercent.textContent = '0.0% do preço';
     if (elements.detEmbalagemBalance) elements.detEmbalagemBalance.textContent = '= R$ 0,00';
+    if (elements.cascadeRowInsumos) elements.cascadeRowInsumos.style.display = 'none';
+    if (elements.cascadeRowDepreciacao) elements.cascadeRowDepreciacao.style.display = 'none';
 
     if (elements.detTotalCustos) elements.detTotalCustos.textContent = 'R$ 0,00';
     if (elements.detEnergiaFilamento) elements.detEnergiaFilamento.textContent = 'R$ 0,00';
@@ -597,31 +613,59 @@ function updateCalculations() {
   const filamentoPct = effectivePrice > 0 ? (filamentoCost / effectivePrice) * 100 : 0;
   const bal4 = Math.max(0, bal3 - filamentoCost);
 
-  // e) Embalagem (+ insumos e depreciação)
-  const embalagemCost = result.packagingCost + result.insumosCost + result.depreciationCost;
+  // e) Embalagem (valor fixo puro, separado de insumos e bico/máquina)
+  const embalagemCost = result.packagingCost;
   const embalagemPct = effectivePrice > 0 ? (embalagemCost / effectivePrice) * 100 : 0;
-  const bal5 = bal4 - embalagemCost; // exatamente igual a result.netProfit
+  const bal5 = bal4 - embalagemCost;
+
+  // f) Insumos extras (valor fixo)
+  const insumosCost = result.insumosCost;
+  const insumosPct = effectivePrice > 0 ? (insumosCost / effectivePrice) * 100 : 0;
+  const bal6 = bal5 - insumosCost;
+
+  // g) Bico & manutenção / depreciação (R$/hora)
+  const depreciacaoCost = result.depreciationCost;
+  const depreciacaoPct = effectivePrice > 0 ? (depreciacaoCost / effectivePrice) * 100 : 0;
+  const bal7 = bal6 - depreciacaoCost; // exatamente igual a result.netProfit
 
   // Preenche os nós visuais da cascata
   if (elements.detTaxaDeduction) elements.detTaxaDeduction.textContent = `- ${engine.formatCurrency(taxaCost)}`;
-  if (elements.detTaxaPercent) elements.detTaxaPercent.textContent = `${taxaPct.toFixed(1)}%`;
+  if (elements.detTaxaPercent) elements.detTaxaPercent.textContent = `${taxaPct.toFixed(1)}% do preço`;
   if (elements.detTaxaBalance) elements.detTaxaBalance.textContent = `= ${engine.formatCurrency(bal1)}`;
 
   if (elements.detImpostoDeduction) elements.detImpostoDeduction.textContent = `- ${engine.formatCurrency(impostoCost)}`;
-  if (elements.detImpostoPercent) elements.detImpostoPercent.textContent = `${impostoPct.toFixed(1)}%`;
+  if (elements.detImpostoPercent) elements.detImpostoPercent.textContent = `${impostoPct.toFixed(1)}% sobre venda`;
   if (elements.detImpostoBalance) elements.detImpostoBalance.textContent = `= ${engine.formatCurrency(bal2)}`;
 
   if (elements.detEnergiaDeduction) elements.detEnergiaDeduction.textContent = `- ${engine.formatCurrency(energiaCost)}`;
-  if (elements.detEnergiaPercent) elements.detEnergiaPercent.textContent = `${energiaPct.toFixed(1)}%`;
+  if (elements.detEnergiaPercent) elements.detEnergiaPercent.textContent = `${energiaPct.toFixed(1)}% do preço`;
   if (elements.detEnergiaBalance) elements.detEnergiaBalance.textContent = `= ${engine.formatCurrency(bal3)}`;
 
   if (elements.detFilamentoDeduction) elements.detFilamentoDeduction.textContent = `- ${engine.formatCurrency(filamentoCost)}`;
-  if (elements.detFilamentoPercent) elements.detFilamentoPercent.textContent = `${filamentoPct.toFixed(1)}%`;
+  if (elements.detFilamentoPercent) elements.detFilamentoPercent.textContent = `${filamentoPct.toFixed(1)}% do preço`;
   if (elements.detFilamentoBalance) elements.detFilamentoBalance.textContent = `= ${engine.formatCurrency(bal4)}`;
 
   if (elements.detEmbalagemDeduction) elements.detEmbalagemDeduction.textContent = `- ${engine.formatCurrency(embalagemCost)}`;
-  if (elements.detEmbalagemPercent) elements.detEmbalagemPercent.textContent = `${embalagemPct.toFixed(1)}%`;
+  if (elements.detEmbalagemPercent) {
+    elements.detEmbalagemPercent.textContent = state.quantity > 1
+      ? `fixo (kit) · ${embalagemPct.toFixed(1)}% do preço`
+      : `valor fixo · ${embalagemPct.toFixed(1)}% do preço`;
+  }
   if (elements.detEmbalagemBalance) elements.detEmbalagemBalance.textContent = `= ${engine.formatCurrency(bal5)}`;
+
+  if (elements.cascadeRowInsumos) {
+    elements.cascadeRowInsumos.style.display = insumosCost > 0 ? '' : 'none';
+    if (elements.detInsumosDeduction) elements.detInsumosDeduction.textContent = `- ${engine.formatCurrency(insumosCost)}`;
+    if (elements.detInsumosPercent) elements.detInsumosPercent.textContent = `valor fixo · ${insumosPct.toFixed(1)}% do preço`;
+    if (elements.detInsumosBalance) elements.detInsumosBalance.textContent = `= ${engine.formatCurrency(bal6)}`;
+  }
+
+  if (elements.cascadeRowDepreciacao) {
+    elements.cascadeRowDepreciacao.style.display = depreciacaoCost > 0 ? '' : 'none';
+    if (elements.detDepreciacaoDeduction) elements.detDepreciacaoDeduction.textContent = `- ${engine.formatCurrency(depreciacaoCost)}`;
+    if (elements.detDepreciacaoPercent) elements.detDepreciacaoPercent.textContent = `por hora · ${depreciacaoPct.toFixed(1)}% do preço`;
+    if (elements.detDepreciacaoBalance) elements.detDepreciacaoBalance.textContent = `= ${engine.formatCurrency(bal7)}`;
+  }
 
   // 3. Total de custos e Energia + Filamento
   if (elements.detTotalCustos) elements.detTotalCustos.textContent = engine.formatCurrency(result.totalDeductions);
