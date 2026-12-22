@@ -567,6 +567,307 @@ router.post('/session', async (req, res) => {
   }
 });
 
+function normalizeInviteCode(code) {
+  return String(code || '').trim().toUpperCase();
+}
+
+/**
+ * POST /api/auth/invite/verify — Valida par (e-mail, código de convite) antes da criação de senha.
+ */
+router.post('/invite/verify', async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const code = normalizeInviteCode(req.body?.code);
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Informe um e-mail válido.' });
+    }
+    if (code.length < 4) {
+      return res.status(400).json({ error: 'Informe o código de acesso recebido.' });
+    }
+
+    const admin = tryGetSupabaseAdmin();
+    if (admin) {
+      const { data: invite, error } = await admin
+        .from('invite_codes')
+        .select('id, email, nome, whatsapp, status, expires_at')
+        .eq('email', email)
+        .eq('code', code)
+        .eq('status', 'pending')
+        .maybeSingle();
+
+      if (error) {
+        if (/invite_codes|relation|does not exist/i.test(error.message || '')) {
+          return res.status(503).json({
+            error:
+              'Sistema de códigos ainda não foi ativado no banco. Execute supabase/schema.sql no Supabase.',
+          });
+        }
+        throw error;
+      }
+
+      if (!invite || (invite.expires_at && new Date(invite.expires_at).getTime() <= Date.now())) {
+        return res.status(400).json({
+          error: 'Código inválido, já utilizado, expirado ou não corresponde a este e-mail.',
+        });
+      }
+
+      return res.json({
+        valid: true,
+        email: invite.email,
+        nome: invite.nome || '',
+        whatsapp: invite.whatsapp || '',
+      });
+    }
+
+    // Sem service_role: usa RPC segura que verifica apenas o par (email, código)
+    const supabase = createSupabaseUserClient(req, res);
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('verify_invite_code', {
+      p_email: email,
+      p_code: code,
+    });
+
+    if (rpcErr) {
+      if (/verify_invite_code|function|does not exist/i.test(rpcErr.message || '')) {
+        return res.status(503).json({
+          error:
+            'Sistema de códigos ainda não foi ativado no banco. Execute o SQL atualizado de supabase/schema.sql no Supabase.',
+        });
+      }
+      throw rpcErr;
+    }
+
+    if (!rpcData?.valid) {
+      return res.status(400).json({
+        error: 'Código inválido, já utilizado, expirado ou não corresponde a este e-mail.',
+      });
+    }
+
+    return res.json({
+      valid: true,
+      email: rpcData.email || email,
+      nome: rpcData.nome || '',
+      whatsapp: rpcData.whatsapp || '',
+    });
+  } catch (err) {
+    console.error('Erro em /api/auth/invite/verify:', err);
+    return res.status(500).json({ error: 'Erro ao validar código de acesso.' });
+  }
+});
+
+/**
+ * POST /api/auth/invite/complete — Cria/atualiza a senha do usuário convidado, aprova e já entra.
+ */
+router.post('/invite/complete', async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const code = normalizeInviteCode(req.body?.code);
+    const nome = String(req.body?.nome || '').trim();
+    const password = String(req.body?.password || '');
+    const confirmPassword = String(req.body?.confirmPassword || password);
+
+    if (!isValidEmail(email) || code.length < 4) {
+      return res.status(400).json({ error: 'E-mail e código de acesso são obrigatórios.' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'A senha deve ter pelo menos 6 caracteres.' });
+    }
+    if (password !== confirmPassword) {
+      return res.status(400).json({ error: 'As senhas não coincidem.' });
+    }
+
+    const admin = tryGetSupabaseAdmin();
+    const supabase = createSupabaseUserClient(req, res);
+
+    if (admin) {
+      const { data: invite, error: findErr } = await admin
+        .from('invite_codes')
+        .select('id, email, nome, whatsapp, status, expires_at')
+        .eq('email', email)
+        .eq('code', code)
+        .eq('status', 'pending')
+        .maybeSingle();
+
+      if (findErr) throw findErr;
+      if (!invite || (invite.expires_at && new Date(invite.expires_at).getTime() <= Date.now())) {
+        return res.status(400).json({
+          error: 'Código inválido, já utilizado, expirado ou não corresponde a este e-mail.',
+        });
+      }
+
+      const finalNome = nome || invite.nome || email.split('@')[0];
+      const finalWhatsapp = invite.whatsapp || null;
+
+      // Verifica se já existe usuário no Auth (cria ou atualiza senha)
+      let userId = null;
+      const { data: created, error: createErr } = await admin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { nome: finalNome, whatsapp: finalWhatsapp },
+      });
+
+      if (!createErr && created?.user) {
+        userId = created.user.id;
+        await ensureProfileForUser(created.user);
+      } else {
+        // Procura usuário existente pelo perfil ou listUsers
+        const { data: existingProfile } = await admin
+          .from('profiles')
+          .select('id')
+          .eq('email', email)
+          .maybeSingle();
+
+        if (existingProfile?.id) {
+          userId = existingProfile.id;
+        } else {
+          const { data: listData } = await admin.auth.admin.listUsers({
+            page: 1,
+            perPage: 200,
+          });
+          const existingAuthUser = listData?.users?.find(
+            (u) => normalizeEmail(u.email) === email
+          );
+          if (existingAuthUser) {
+            userId = existingAuthUser.id;
+            await ensureProfileForUser(existingAuthUser);
+          }
+        }
+
+        if (!userId) {
+          throw createErr || new Error('Não foi possível criar a conta.');
+        }
+
+        const { error: updErr } = await admin.auth.admin.updateUserById(userId, {
+          password,
+          email_confirm: true,
+          user_metadata: { nome: finalNome, whatsapp: finalWhatsapp },
+        });
+        if (updErr) throw updErr;
+      }
+
+      // Garante aprovação preservando papel admin se já for admin
+      const { data: currentProfile } = await admin
+        .from('profiles')
+        .select('role')
+        .eq('id', userId)
+        .maybeSingle();
+
+      const finalRole =
+        currentProfile?.role === 'admin' || isConfiguredAdminEmail(email)
+          ? 'admin'
+          : 'user';
+
+      await admin
+        .from('profiles')
+        .update({
+          nome: finalNome,
+          ...(finalWhatsapp ? { whatsapp: finalWhatsapp } : {}),
+          role: finalRole,
+          status: 'approved',
+          last_login_at: new Date().toISOString(),
+          last_magic_link_sent_at: null,
+        })
+        .eq('id', userId);
+
+      // Marca o código como utilizado
+      await admin
+        .from('invite_codes')
+        .update({ status: 'used', used_at: new Date().toISOString() })
+        .eq('id', invite.id);
+
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (signInErr) {
+        return res.status(200).json({
+          redirectTo: '/auth/login',
+          message: 'Senha criada com sucesso! Entre com seu e-mail e nova senha.',
+        });
+      }
+
+      return res.json({
+        redirectTo: '/',
+        message: 'Acesso ativado! Bem-vindo(a) à 3DSJ Precificadora.',
+      });
+    }
+
+    // Sem service_role: valida via RPC -> signUp -> consume RPC -> login
+    const { data: verifyData, error: verifyErr } = await supabase.rpc('verify_invite_code', {
+      p_email: email,
+      p_code: code,
+    });
+    if (verifyErr) throw verifyErr;
+    if (!verifyData?.valid) {
+      return res.status(400).json({
+        error: 'Código inválido, já utilizado, expirado ou não corresponde a este e-mail.',
+      });
+    }
+
+    const finalNome = nome || verifyData.nome || email.split('@')[0];
+    const finalWhatsapp = verifyData.whatsapp || null;
+
+    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { nome: finalNome, whatsapp: finalWhatsapp } },
+    });
+
+    if (signUpErr) {
+      if (/already|registered|exists/i.test(signUpErr.message)) {
+        return res.status(409).json({
+          error:
+            'Este e-mail já possui conta criada. Use a aba "Entrar" com sua senha, ou configure SUPABASE_SERVICE_ROLE_KEY na Vercel para redefinir senha via código.',
+        });
+      }
+      return res.status(400).json({ error: 'Não foi possível criar sua senha agora.' });
+    }
+
+    const userId = signUpData?.user?.id || null;
+    if (Array.isArray(signUpData?.user?.identities) && signUpData.user.identities.length === 0) {
+      return res.status(409).json({
+        error:
+          'Este e-mail já possui conta criada. Entre pela aba "Entrar" ou peça ao administrador.',
+      });
+    }
+
+    await supabase.rpc('consume_invite_code', {
+      p_email: email,
+      p_code: code,
+      p_user_id: userId,
+      p_nome: finalNome,
+      p_whatsapp: finalWhatsapp,
+    });
+
+    if (signUpData?.session) {
+      return res.json({
+        redirectTo: '/',
+        message: 'Acesso ativado! Bem-vindo(a) à 3DSJ Precificadora.',
+      });
+    }
+
+    const { error: loginErr } = await supabase.auth.signInWithPassword({ email, password });
+    if (loginErr) {
+      return res.status(200).json({
+        redirectTo: '/auth/login',
+        needsEmailConfirm: /not confirmed/i.test(loginErr.message || ''),
+        message: /not confirmed/i.test(loginErr.message || '')
+          ? 'Senha criada e acesso aprovado! Confirme o e-mail enviado pelo Supabase para entrar (ou desative "Confirm email" no Supabase Auth).'
+          : 'Senha criada com sucesso! Entre com seu e-mail e nova senha.',
+      });
+    }
+
+    return res.json({
+      redirectTo: '/',
+      message: 'Acesso ativado! Bem-vindo(a) à 3DSJ Precificadora.',
+    });
+  } catch (err) {
+    console.error('Erro em /api/auth/invite/complete:', err);
+    return res.status(500).json({ error: 'Erro ao criar senha e ativar acesso.' });
+  }
+});
+
 /**
  * POST /api/auth/logout — Encerra a sessão e limpa cookies.
  */

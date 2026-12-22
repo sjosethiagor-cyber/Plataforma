@@ -15,7 +15,25 @@ export class PricingEngine {
   loadPreferences() {
     try {
       const saved = localStorage.getItem('precificadora3d_preferences');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          defaultPrinterId: 'bambu-p1s',
+          defaultFilamentId: 'pla',
+          defaultFilamentPrice: 80.0,
+          defaultKwhCost: 0.85,
+          defaultTaxPercent: 6.0,
+          defaultPackagingCost: 2.38,
+          defaultMachineHourCost: 0.5,
+          defaultLossPercent: 5.0,
+          defaultDailyHours: 20,
+          ...parsed,
+          defaultLossPercent:
+            parsed.defaultLossPercent !== undefined && parsed.defaultLossPercent !== null && parsed.defaultLossPercent !== ''
+              ? Number(parsed.defaultLossPercent)
+              : 5.0,
+        };
+      }
     } catch (e) {
       console.warn('Erro ao carregar preferências:', e);
     }
@@ -26,7 +44,8 @@ export class PricingEngine {
       defaultKwhCost: 0.85,
       defaultTaxPercent: 6.0,
       defaultPackagingCost: 2.38,
-      defaultMachineHourCost: 0.0,
+      defaultMachineHourCost: 0.5,
+      defaultLossPercent: 5.0,
       defaultDailyHours: 20
     };
   }
@@ -129,7 +148,7 @@ export class PricingEngine {
       extraInsumosCost = 0.0,
       taxPercent = 6.0,
       isCpfShopee = false,
-      lossMarginPercent = 0.0,
+      lossMarginPercent = 5.0,
       customShipping = null,
       paymentMethodDirect = 'pix',
       cardFeePercentDirect = 3.5
@@ -369,7 +388,11 @@ export class PricingEngine {
     const q = Math.max(1, parseInt(quantity, 10) || 1);
     const weight = Number(inputs.weightGrams) || 0;
     const filamentPriceKg = Number(inputs.filamentPriceKg) || 80;
-    const lossMultiplier = 1 + ((Number(inputs.lossMarginPercent) || 0) / 100);
+    const lossPercent =
+      inputs.lossMarginPercent !== undefined && inputs.lossMarginPercent !== null && inputs.lossMarginPercent !== ''
+        ? Math.max(0, Number(inputs.lossMarginPercent))
+        : 5.0;
+    const lossMultiplier = 1 + (lossPercent / 100);
 
     const unitHours = Math.max(0, (Number(inputs.printHours) || 0) + (Number(inputs.printMinutes) || 0) / 60);
     const printerWatts = Number(inputs.printerWatts) || 120;

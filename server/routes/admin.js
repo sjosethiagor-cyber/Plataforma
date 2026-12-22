@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomBytes } from 'node:crypto';
 import {
   createSupabaseUserClient,
   ensureProfileForUser,
@@ -11,6 +12,16 @@ import {
 } from '../supabase.js';
 
 const router = Router();
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateInviteCode() {
+  const bytes = randomBytes(6);
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return `3DSJ-${suffix}`;
+}
 
 function getAdminDbClient(req, res) {
   return tryGetSupabaseAdmin() || createSupabaseUserClient(req, res);
@@ -338,6 +349,155 @@ router.post('/buyers', async (req, res) => {
   } catch (err) {
     console.error('Erro em POST /api/admin/buyers:', err);
     return res.status(500).json({ error: 'Erro ao salvar comprador(es).' });
+  }
+});
+
+/**
+ * GET /api/admin/invites — Lista códigos de convite gerados.
+ */
+router.get('/invites', async (req, res) => {
+  try {
+    const db = getAdminDbClient(req, res);
+    const { data, error } = await db
+      .from('invite_codes')
+      .select('id, email, nome, whatsapp, code, status, expires_at, used_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error) throw error;
+    return res.json({ invites: data || [] });
+  } catch (err) {
+    console.error('Erro em GET /api/admin/invites:', err);
+    if (/invite_codes|relation|does not exist/i.test(err?.message || '')) {
+      return res.status(503).json({
+        error:
+          'Tabela invite_codes ainda não existe no Supabase. Execute o SQL atualizado de supabase/schema.sql no SQL Editor.',
+      });
+    }
+    return res.status(500).json({ error: 'Erro ao listar códigos de convite.' });
+  }
+});
+
+/**
+ * POST /api/admin/invites — Gera um novo código de convite vinculado a um e-mail.
+ */
+router.post('/invites', async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const nome = String(req.body?.nome || '').trim() || null;
+    const whatsapp = String(req.body?.whatsapp || '').trim() || null;
+    const expiresInDaysRaw = Number(req.body?.expiresInDays);
+    const expiresInDays = Number.isFinite(expiresInDaysRaw) ? expiresInDaysRaw : 7;
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Informe um e-mail válido para gerar o código.' });
+    }
+
+    const db = getAdminDbClient(req, res);
+
+    // Revoga convites pendentes antigos do mesmo e-mail para manter apenas o código mais recente
+    await db
+      .from('invite_codes')
+      .update({ status: 'revoked' })
+      .eq('email', email)
+      .eq('status', 'pending');
+
+    const expiresAt =
+      expiresInDays > 0
+        ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString()
+        : null;
+
+    let created = null;
+    let lastError = null;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const code = generateInviteCode();
+      const { data, error } = await db
+        .from('invite_codes')
+        .insert({
+          email,
+          nome,
+          whatsapp,
+          code,
+          status: 'pending',
+          expires_at: expiresAt,
+          created_by: req.adminProfile.id,
+        })
+        .select('id, email, nome, whatsapp, code, status, expires_at, used_at, created_at')
+        .single();
+
+      if (!error && data) {
+        created = data;
+        break;
+      }
+      lastError = error;
+    }
+
+    if (!created) throw lastError || new Error('Não foi possível gerar um código único.');
+
+    const appUrl = getAppUrl(req);
+    const activationUrl = `${appUrl}/auth/login?mode=code&email=${encodeURIComponent(email)}&code=${encodeURIComponent(created.code)}`;
+    const greeting = nome ? `Olá, ${nome}!` : 'Olá!';
+    const whatsappMessage = [
+      `${greeting} Seu acesso à *3DSJ Precificadora* está liberado!`,
+      '',
+      `1. Acesse: ${activationUrl}`,
+      `2. Clique na aba *"Ativar com código"*`,
+      `3. E-mail: *${email}*`,
+      `4. Código: *${created.code}*`,
+      '',
+      'Depois é só criar sua senha e entrar na calculadora!',
+    ].join('\n');
+
+    return res.status(201).json({
+      invite: created,
+      activationUrl,
+      whatsappMessage,
+      message: `Código ${created.code} gerado para ${email}!`,
+    });
+  } catch (err) {
+    console.error('Erro em POST /api/admin/invites:', err);
+    if (/invite_codes|relation|does not exist/i.test(err?.message || '')) {
+      return res.status(503).json({
+        error:
+          'Tabela invite_codes ainda não existe no Supabase. Execute o SQL atualizado de supabase/schema.sql no SQL Editor.',
+      });
+    }
+    return res.status(500).json({ error: 'Erro ao gerar código de acesso.' });
+  }
+});
+
+/**
+ * POST /api/admin/invites/:id/revoke — Revoga um código pendente.
+ */
+router.post('/invites/:id/revoke', async (req, res) => {
+  try {
+    const db = getAdminDbClient(req, res);
+    const { data, error } = await db
+      .from('invite_codes')
+      .update({ status: 'revoked' })
+      .eq('id', req.params.id)
+      .select('id, status')
+      .single();
+    if (error) throw error;
+    return res.json({ invite: data, message: 'Código revogado com sucesso.' });
+  } catch (err) {
+    console.error('Erro em POST /api/admin/invites/:id/revoke:', err);
+    return res.status(500).json({ error: 'Erro ao revogar código.' });
+  }
+});
+
+/**
+ * DELETE /api/admin/invites/:id — Exclui registro de código.
+ */
+router.delete('/invites/:id', async (req, res) => {
+  try {
+    const db = getAdminDbClient(req, res);
+    const { error } = await db.from('invite_codes').delete().eq('id', req.params.id);
+    if (error) throw error;
+    return res.json({ ok: true, message: 'Código removido.' });
+  } catch (err) {
+    console.error('Erro em DELETE /api/admin/invites/:id:', err);
+    return res.status(500).json({ error: 'Erro ao excluir código.' });
   }
 });
 

@@ -172,10 +172,129 @@ create policy "buyers_admin_all"
   using ((select private.is_admin()))
   with check ((select private.is_admin()));
 
--- 7. Permissões de schema/tabela para PostgREST
+-- 7. Tabela de códigos de convite (cadastro controlado por e-mail + código gerado pelo admin)
+create table if not exists public.invite_codes (
+  id uuid primary key default gen_random_uuid(),
+  email text not null,
+  nome text,
+  whatsapp text,
+  code text not null unique,
+  status text not null default 'pending' check (status in ('pending', 'used', 'revoked')),
+  expires_at timestamptz,
+  created_by uuid references auth.users(id) on delete set null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists invite_codes_email_lower_idx
+  on public.invite_codes (lower(email));
+
+create index if not exists invite_codes_code_upper_idx
+  on public.invite_codes (upper(code));
+
+alter table public.invite_codes enable row level security;
+
+drop policy if exists "invite_codes_admin_all" on public.invite_codes;
+create policy "invite_codes_admin_all"
+  on public.invite_codes
+  for all
+  to authenticated
+  using ((select private.is_admin()))
+  with check ((select private.is_admin()));
+
+-- RPCs seguras para validar e consumir um código específico sem expor a lista de convites
+create or replace function public.verify_invite_code(p_email text, p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv record;
+begin
+  select id, email, nome, whatsapp, expires_at
+  into inv
+  from public.invite_codes
+  where lower(email) = lower(trim(coalesce(p_email, '')))
+    and upper(code) = upper(trim(coalesce(p_code, '')))
+    and status = 'pending'
+    and (expires_at is null or expires_at > now())
+  order by created_at desc
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('valid', false);
+  end if;
+
+  return jsonb_build_object(
+    'valid', true,
+    'id', inv.id,
+    'email', inv.email,
+    'nome', coalesce(inv.nome, ''),
+    'whatsapp', inv.whatsapp
+  );
+end;
+$$;
+
+revoke all on function public.verify_invite_code(text, text) from public;
+grant execute on function public.verify_invite_code(text, text) to anon, authenticated;
+
+create or replace function public.consume_invite_code(
+  p_email text,
+  p_code text,
+  p_user_id uuid,
+  p_nome text default null,
+  p_whatsapp text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inv record;
+begin
+  select id, email, nome, whatsapp
+  into inv
+  from public.invite_codes
+  where lower(email) = lower(trim(coalesce(p_email, '')))
+    and upper(code) = upper(trim(coalesce(p_code, '')))
+    and status = 'pending'
+    and (expires_at is null or expires_at > now())
+  order by created_at desc
+  limit 1
+  for update;
+
+  if not found then
+    return false;
+  end if;
+
+  update public.invite_codes
+  set status = 'used', used_at = now()
+  where id = inv.id;
+
+  if p_user_id is not null then
+    update public.profiles
+    set status = 'approved',
+        nome = coalesce(nullif(trim(p_nome), ''), nullif(trim(inv.nome), ''), nome),
+        whatsapp = coalesce(nullif(trim(p_whatsapp), ''), inv.whatsapp, whatsapp)
+    where id = p_user_id
+      and lower(email) = lower(inv.email);
+  end if;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.consume_invite_code(text, text, uuid, text, text) from public;
+grant execute on function public.consume_invite_code(text, text, uuid, text, text) to anon, authenticated;
+
+-- 8. Permissões de schema/tabela para PostgREST
 grant select on public.profiles to authenticated;
 grant insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.buyers to authenticated;
+grant select, insert, update, delete on public.invite_codes to authenticated;
 revoke all on public.profiles from anon;
 revoke all on public.buyers from anon;
+revoke all on public.invite_codes from anon;
 

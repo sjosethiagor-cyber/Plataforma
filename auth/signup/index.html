@@ -23,8 +23,16 @@
           Solicitar acesso à Precificadora
         </div>
         <h1 id="signup-heading" class="auth-title">Criar <span>conta</span></h1>
-        <p class="auth-subtitle">Preencha seus dados para solicitar acesso ao painel</p>
+        <p class="auth-subtitle">Já recebeu seu código do administrador? Ative abaixo e crie sua senha</p>
       </header>
+
+      <a href="/auth/login?mode=code" class="dashed-notice" style="text-decoration: none; margin-bottom: 18px;">
+        <span>
+          <span class="dashed-notice-title">🔑 Tenho um código de acesso</span>
+          <span class="dashed-notice-sub">Digite seu e-mail e o código para criar sua senha agora</span>
+        </span>
+        <span class="dashed-notice-arrow" aria-hidden="true">→</span>
+      </a>
 
       <form id="signup-form" novalidate>
         <div class="field">
@@ -106,7 +114,7 @@
         <div class="field">
           <label class="field-label" for="signup-password">
             <span>Senha</span>
-            <span class="field-optional">Opcional · ou entre com link mágico</span>
+            <span class="field-optional">Opcional</span>
           </label>
           <div class="input-box">
             <input

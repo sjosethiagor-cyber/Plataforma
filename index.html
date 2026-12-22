@@ -228,7 +228,7 @@
 
             <div class="production-breakdown-grid">
               <div class="breakdown-item">
-                <div class="breakdown-label">🧵 Filamento</div>
+                <div class="breakdown-label" id="prod-filament-label">🧵 Filamento (+5% perda)</div>
                 <div class="breakdown-value" id="prod-filament-cost">R$ 0,00</div>
               </div>
               <div class="breakdown-item">
@@ -330,6 +330,18 @@
                   <span>Alíquota de Imposto MEI/Simples (%)</span>
                 </label>
                 <input type="number" id="tax-percent-input" class="form-input" step="0.5" value="6.0">
+              </div>
+
+              <!-- Perda / Falhas -->
+              <div class="form-group full-width">
+                <label class="form-label" for="loss-percent-input">
+                  <span>Margem de Perda / Falhas de Impressão (%)</span>
+                  <span class="label-hint">Padrão 5% (suportes, purga e refugo)</span>
+                </label>
+                <div class="input-wrapper">
+                  <input type="number" id="loss-percent-input" class="form-input has-suffix" step="0.5" min="0" max="100" value="5">
+                  <span class="input-suffix">% perda</span>
+                </div>
               </div>
             </div>
         </div>
@@ -875,17 +887,75 @@
     </div>
   </main>
 
-  <!-- ================= MODAL: HISTÓRICO DE CÁLCULOS ================= -->
+  <!-- ================= MODAL: HISTÓRICO PROFISSIONAL ================= -->
   <div id="history-modal" class="modal-overlay">
-    <div class="modal-content">
+    <div class="modal-content modal-history-pro">
       <div class="modal-header">
-        <h3 class="modal-title">Histórico de Precificações Salvas</h3>
-        <button id="close-history-modal" class="modal-close">✕</button>
+        <div>
+          <span class="step-badge" style="color: var(--accent-green); font-size: 10px; display: block; margin-bottom: 2px;">GESTÃO DE ORÇAMENTOS</span>
+          <h3 class="modal-title">Histórico de Precificações & Custos</h3>
+        </div>
+        <button id="close-history-modal" class="modal-close" aria-label="Fechar histórico">✕</button>
       </div>
-      <p class="modal-desc">
-        Clique em um cálculo para carregar todos os dados de volta para a ferramenta:
+
+      <!-- Cards de resumo do histórico -->
+      <div class="history-stats-grid">
+        <div class="history-stat-card">
+          <span class="history-stat-label">Peças salvas</span>
+          <strong class="history-stat-val" id="hist-stat-count">0</strong>
+        </div>
+        <div class="history-stat-card">
+          <span class="history-stat-label">Custo médio prod.</span>
+          <strong class="history-stat-val" id="hist-stat-avg-cost" style="color: #fbbf24;">R$ 0,00</strong>
+        </div>
+        <div class="history-stat-card">
+          <span class="history-stat-label">Lucro médio</span>
+          <strong class="history-stat-val" id="hist-stat-avg-profit" style="color: var(--accent-green);">R$ 0,00</strong>
+        </div>
+        <div class="history-stat-card">
+          <span class="history-stat-label">Margem média</span>
+          <strong class="history-stat-val" id="hist-stat-avg-margin" style="color: var(--accent-blue);">0,0%</strong>
+        </div>
+      </div>
+
+      <!-- Barra de filtros e exportação -->
+      <div class="history-toolbar">
+        <div class="history-filters">
+          <input type="search" id="history-search-input" class="form-input history-search" placeholder="🔍 Buscar peça ou material...">
+          <select id="history-channel-filter" class="form-select history-select">
+            <option value="all">Todos os canais</option>
+            <option value="ml">Mercado Livre</option>
+            <option value="shopee">Shopee</option>
+            <option value="tiktok">TikTok Shop</option>
+            <option value="direta">Venda Física / Pix</option>
+          </select>
+          <select id="history-sort-select" class="form-select history-select">
+            <option value="newest">Mais recentes</option>
+            <option value="profit_desc">Maior lucro</option>
+            <option value="margin_desc">Maior margem %</option>
+            <option value="cost_desc">Maior custo prod.</option>
+            <option value="price_desc">Maior preço venda</option>
+          </select>
+        </div>
+
+        <div class="history-export-actions">
+          <button type="button" id="btn-export-history-csv" class="btn-primary hist-btn-export" title="Baixar planilha Excel (CSV) com todos os custos de produção">
+            📥 Exportar Excel (CSV)
+          </button>
+          <button type="button" id="btn-print-history-pdf" class="btn-ghost hist-btn-tool" title="Gerar relatório formatado para Imprimir ou Salvar PDF">
+            🖨️ PDF / Imprimir
+          </button>
+          <button type="button" id="btn-clear-all-history" class="btn-ghost hist-btn-danger" title="Apagar todos os itens do histórico">
+            🗑️ Limpar tudo
+          </button>
+        </div>
+      </div>
+
+      <p class="modal-desc" style="margin-bottom: 10px; font-size: 12px;">
+        Clique em <strong>Carregar</strong> para abrir na calculadora. A exportação inclui <strong>Filamento (c/ perda %), Energia, Embalagem, Insumos, Bico/Máquina, Custo Total de Produção, Imposto, Taxas/Frete e Lucro Líquido</strong>.
       </p>
-      <div id="history-list" class="history-list"></div>
+
+      <div id="history-list" class="history-list-pro"></div>
     </div>
   </div>
 
@@ -922,11 +992,18 @@
           <input type="number" id="pref-tax-input" class="form-input" step="0.5" value="6.0">
         </div>
 
-        <div class="form-group full-width">
+        <div class="form-group">
           <label class="form-label" for="pref-packaging-input">
-            <span>Custo Padrão de Embalagem (R$)</span>
+            <span>Embalagem Padrão (R$)</span>
           </label>
           <input type="number" id="pref-packaging-input" class="form-input" step="0.10" value="2.38">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="pref-loss-input">
+            <span>Perda / Falhas Padrão (%)</span>
+          </label>
+          <input type="number" id="pref-loss-input" class="form-input" step="0.5" min="0" max="100" value="5.0">
         </div>
       </div>
 

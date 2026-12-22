@@ -512,6 +512,273 @@ buyersForm.addEventListener('submit', async (e) => {
   }
 });
 
+// Elementos de Códigos de Convite
+const jumpInvitesBtn = document.getElementById('btn-jump-invites');
+const inviteSection = document.getElementById('invite-codes-section');
+const inviteForm = document.getElementById('invite-form');
+const inviteEmailInput = document.getElementById('invite-email-input');
+const inviteNameInput = document.getElementById('invite-name-input');
+const inviteWhatsappInput = document.getElementById('invite-whatsapp-input');
+const inviteExpirySelect = document.getElementById('invite-expiry-select');
+const generateInviteBtn = document.getElementById('btn-generate-invite');
+const inviteErrorBox = document.getElementById('invite-error-box');
+const inviteResultBox = document.getElementById('invite-result-box');
+const inviteResultEmail = document.getElementById('invite-result-email');
+const inviteResultCode = document.getElementById('invite-result-code');
+const copyInviteCodeBtn = document.getElementById('btn-copy-invite-code');
+const copyInviteMsgBtn = document.getElementById('btn-copy-invite-msg');
+const openInviteWaLink = document.getElementById('btn-open-invite-wa');
+const invitesTbody = document.getElementById('invites-tbody');
+
+let lastGeneratedInvite = null;
+
+if (jumpInvitesBtn && inviteSection) {
+  jumpInvitesBtn.addEventListener('click', () => {
+    inviteSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => inviteEmailInput?.focus(), 250);
+  });
+}
+
+if (inviteWhatsappInput) {
+  inviteWhatsappInput.addEventListener('input', () => {
+    inviteWhatsappInput.value = formatWhatsApp(inviteWhatsappInput.value);
+  });
+}
+
+function buildWhatsappMessage(invite) {
+  const url = `${window.location.origin}/auth/login?mode=code&email=${encodeURIComponent(invite.email)}&code=${encodeURIComponent(invite.code)}`;
+  const greeting = invite.nome ? `Olá, ${invite.nome}!` : 'Olá!';
+  return [
+    `${greeting} Seu acesso à *3DSJ Precificadora* está liberado!`,
+    '',
+    `1. Acesse: ${url}`,
+    `2. Aba *"Ativar com código"*`,
+    `3. E-mail: *${invite.email}*`,
+    `4. Código: *${invite.code}*`,
+    '',
+    'Depois é só criar sua senha e entrar na calculadora!',
+  ].join('\n');
+}
+
+async function copyTextSafe(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(okMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(okMsg);
+  }
+}
+
+if (copyInviteCodeBtn) {
+  copyInviteCodeBtn.addEventListener('click', () => {
+    if (!lastGeneratedInvite) return;
+    copyTextSafe(lastGeneratedInvite.code, `Código ${lastGeneratedInvite.code} copiado!`);
+  });
+}
+
+if (copyInviteMsgBtn) {
+  copyInviteMsgBtn.addEventListener('click', () => {
+    if (!lastGeneratedInvite) return;
+    copyTextSafe(lastGeneratedInvite.whatsappMessage, 'Mensagem pronta para enviar no WhatsApp copiada!');
+  });
+}
+
+function renderInvitesTable(invites) {
+  if (!invitesTbody) return;
+  invitesTbody.innerHTML = '';
+
+  if (!invites.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'empty-state';
+    td.textContent = 'Nenhum código gerado ainda. Informe um e-mail acima para gerar.';
+    tr.append(td);
+    invitesTbody.append(tr);
+    return;
+  }
+
+  for (const inv of invites) {
+    const isExpired =
+      inv.status === 'pending' &&
+      inv.expires_at &&
+      new Date(inv.expires_at).getTime() <= Date.now();
+    const displayStatus = isExpired ? 'expired' : inv.status;
+
+    const tr = document.createElement('tr');
+
+    const thEmail = document.createElement('th');
+    thEmail.scope = 'row';
+    thEmail.textContent = inv.email;
+
+    const tdName = document.createElement('td');
+    tdName.dataset.label = 'Nome';
+    tdName.textContent = inv.nome || '—';
+
+    const tdCode = document.createElement('td');
+    tdCode.dataset.label = 'Código';
+    tdCode.className = 'td-mono';
+    tdCode.style.fontWeight = '700';
+    tdCode.style.color = displayStatus === 'pending' ? 'var(--accent-green)' : 'var(--text-muted)';
+    tdCode.textContent = inv.code;
+
+    const tdStatus = document.createElement('td');
+    tdStatus.dataset.label = 'Status';
+    const badge = document.createElement('span');
+    badge.className = `status-badge ${
+      displayStatus === 'pending'
+        ? 'status-pending'
+        : displayStatus === 'used'
+          ? 'status-approved'
+          : 'status-blocked'
+    }`;
+    badge.textContent =
+      displayStatus === 'pending'
+        ? 'Aguardando uso'
+        : displayStatus === 'used'
+          ? 'Usado'
+          : displayStatus === 'expired'
+            ? 'Expirado'
+            : 'Revogado';
+    tdStatus.append(badge);
+
+    const tdDates = document.createElement('td');
+    tdDates.dataset.label = 'Criado / Uso';
+    tdDates.className = 'td-mono';
+    tdDates.textContent = inv.used_at
+      ? `Usado: ${formatDateTimeBr(inv.used_at)}`
+      : inv.expires_at
+        ? `Expira: ${formatDateTimeBr(inv.expires_at)}`
+        : `Criado: ${formatDateTimeBr(inv.created_at)}`;
+
+    const tdActions = document.createElement('td');
+    tdActions.dataset.label = 'Ações';
+    const wrap = document.createElement('div');
+    wrap.className = 'row-actions';
+
+    if (displayStatus === 'pending') {
+      wrap.append(
+        createActionButton('Copiar msg', 'btn-table-approve', () =>
+          copyTextSafe(buildWhatsappMessage(inv), `Mensagem de ${inv.email} copiada!`)
+        )
+      );
+      wrap.append(
+        createActionButton('Revogar', 'btn-table-block', async () => {
+          await postJson(`/api/admin/invites/${encodeURIComponent(inv.id)}/revoke`);
+          showToast('Código revogado.');
+          fetchInvites();
+        })
+      );
+    }
+    wrap.append(
+      createActionButton('Excluir', 'btn-table-delete', async () => {
+        await fetch(`/api/admin/invites/${encodeURIComponent(inv.id)}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+        });
+        showToast('Código excluído.');
+        fetchInvites();
+      })
+    );
+
+    tdActions.append(wrap);
+    tr.append(thEmail, tdName, tdCode, tdStatus, tdDates, tdActions);
+    invitesTbody.append(tr);
+  }
+}
+
+async function fetchInvites() {
+  if (!invitesTbody) return;
+  try {
+    const res = await fetch('/api/admin/invites', { credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      invitesTbody.innerHTML = '';
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.className = 'empty-state';
+      td.textContent = data.error || 'Erro ao carregar códigos de convite.';
+      tr.append(td);
+      invitesTbody.append(tr);
+      return;
+    }
+    renderInvitesTable(data.invites || []);
+  } catch {
+    invitesTbody.innerHTML =
+      '<tr><td colspan="6" class="empty-state">Erro de conexão ao carregar códigos.</td></tr>';
+  }
+}
+
+if (inviteForm) {
+  inviteForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    inviteErrorBox.hidden = true;
+    const email = inviteEmailInput.value.trim().toLowerCase();
+    if (!email) {
+      inviteErrorBox.textContent = 'Informe o e-mail da pessoa.';
+      inviteErrorBox.hidden = false;
+      inviteEmailInput.focus();
+      return;
+    }
+
+    const original = generateInviteBtn.textContent;
+    generateInviteBtn.disabled = true;
+    generateInviteBtn.textContent = 'Gerando...';
+
+    try {
+      const { ok, data } = await postJson('/api/admin/invites', {
+        email,
+        nome: inviteNameInput.value.trim() || null,
+        whatsapp: inviteWhatsappInput.value.trim() || null,
+        expiresInDays: Number(inviteExpirySelect.value),
+      });
+
+      if (!ok) {
+        inviteErrorBox.textContent = data.error || 'Erro ao gerar código.';
+        inviteErrorBox.hidden = false;
+        showToast(data.error || 'Erro ao gerar código.', 'error');
+        return;
+      }
+
+      const invite = data.invite;
+      const whatsappMessage = data.whatsappMessage || buildWhatsappMessage(invite);
+      lastGeneratedInvite = { ...invite, whatsappMessage };
+
+      inviteResultEmail.textContent = invite.email;
+      inviteResultCode.textContent = invite.code;
+      inviteResultBox.hidden = false;
+
+      const digits = (invite.whatsapp || '').replace(/\D/g, '');
+      if (digits.length >= 10) {
+        const phone = digits.startsWith('55') ? digits : `55${digits}`;
+        openInviteWaLink.href = `https://wa.me/${phone}?text=${encodeURIComponent(whatsappMessage)}`;
+        openInviteWaLink.hidden = false;
+      } else {
+        openInviteWaLink.hidden = true;
+      }
+
+      inviteForm.reset();
+      showToast(data.message || 'Código gerado!');
+      fetchInvites();
+    } catch {
+      inviteErrorBox.textContent = 'Erro de conexão ao gerar código.';
+      inviteErrorBox.hidden = false;
+    } finally {
+      generateInviteBtn.disabled = false;
+      generateInviteBtn.innerHTML = '<span>🔑</span> Gerar código';
+      if (!original) return;
+    }
+  });
+}
+
 // Inicialização
 fetchUsers();
+fetchInvites();
 

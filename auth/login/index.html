@@ -21,19 +21,18 @@
 
         <header class="auth-header">
           <h1 id="login-heading" class="auth-title"><span>Entrar</span></h1>
-          <p class="auth-subtitle">Acesse sua conta para continuar</p>
+          <p id="login-subtitle" class="auth-subtitle">Acesse sua conta com e-mail e senha</p>
         </header>
 
-        <!-- Caixa tracejada verde: Primeiro Acesso do Comprador -->
+        <!-- Caixa tracejada verde: Ativar com código do administrador -->
         <button
           type="button"
-          id="btn-open-first-access"
+          id="btn-jump-code"
           class="dashed-notice"
-          aria-haspopup="dialog"
         >
           <span>
-            <span class="dashed-notice-title">Comprou agora? Faça o primeiro acesso</span>
-            <span class="dashed-notice-sub">Sua conta já existe com o e-mail da compra</span>
+            <span class="dashed-notice-title">Recebeu um código de acesso?</span>
+            <span class="dashed-notice-sub">Informe seu e-mail e o código para criar sua senha</span>
           </span>
           <span class="dashed-notice-arrow" aria-hidden="true">→</span>
         </button>
@@ -48,62 +47,26 @@
           <button
             type="button"
             role="tab"
-            id="tab-magic"
+            id="tab-password"
             class="pill-tab"
             aria-selected="true"
           >
-            Link mágico
+            Entrar
           </button>
           <button
             type="button"
             role="tab"
-            id="tab-password"
+            id="tab-code"
             class="pill-tab"
             aria-selected="false"
             tabindex="-1"
           >
-            Email e senha
+            Ativar com código
           </button>
         </div>
 
-        <!-- Painel: Link mágico -->
-        <div id="panel-magic" role="tabpanel" aria-labelledby="tab-magic">
-          <form id="magic-form" novalidate>
-            <div class="field">
-              <label class="field-label" for="magic-email">Email</label>
-              <div class="input-box">
-                <input
-                  type="email"
-                  id="magic-email"
-                  name="email"
-                  class="form-control has-right-icon"
-                  placeholder="seu@email.com"
-                  autocomplete="username"
-                  spellcheck="false"
-                  enterkeyhint="done"
-                  required
-                  data-error="magic-email-error"
-                >
-                <span class="input-icon-right" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="2" y="4" width="20" height="16" rx="2"/>
-                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
-                  </svg>
-                </span>
-              </div>
-              <span id="magic-email-error" class="field-error"></span>
-            </div>
-
-            <button type="submit" id="btn-send-magic" class="btn-primary btn-full">
-              Enviar link de acesso
-            </button>
-
-            <div id="magic-feedback" class="alert-box" role="status" hidden></div>
-          </form>
-        </div>
-
-        <!-- Painel: Email e senha -->
-        <div id="panel-password" role="tabpanel" aria-labelledby="tab-password" hidden>
+        <!-- Painel: Login com Email e Senha -->
+        <div id="panel-password" role="tabpanel" aria-labelledby="tab-password">
           <form id="password-form" novalidate>
             <div class="field">
               <label class="field-label" for="login-email">Email</label>
@@ -174,9 +137,167 @@
           </form>
         </div>
 
+        <!-- Painel: Ativar com código (Passo 1: Validar / Passo 2: Criar senha) -->
+        <div id="panel-code" role="tabpanel" aria-labelledby="tab-code" hidden>
+          <!-- Passo 1: E-mail + Código -->
+          <form id="verify-code-form" novalidate>
+            <div class="field">
+              <label class="field-label" for="invite-email">Email cadastrado pelo administrador</label>
+              <div class="input-box">
+                <input
+                  type="email"
+                  id="invite-email"
+                  name="email"
+                  class="form-control has-right-icon"
+                  placeholder="seu@email.com"
+                  autocomplete="email"
+                  spellcheck="false"
+                  enterkeyhint="next"
+                  required
+                  data-error="invite-email-error"
+                >
+                <span class="input-icon-right" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="4" width="20" height="16" rx="2"/>
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                  </svg>
+                </span>
+              </div>
+              <span id="invite-email-error" class="field-error"></span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="invite-code">Código de acesso</label>
+              <div class="input-box">
+                <input
+                  type="text"
+                  id="invite-code"
+                  name="code"
+                  class="form-control has-right-icon"
+                  placeholder="3DSJ-XXXXXX"
+                  autocomplete="one-time-code"
+                  spellcheck="false"
+                  enterkeyhint="done"
+                  required
+                  style="font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;"
+                  data-error="invite-code-error"
+                >
+                <span class="input-icon-right" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="7.5" cy="15.5" r="5.5"/>
+                    <path d="m21 2-9.6 9.6"/>
+                    <path d="m15.5 7.5 3 3L22 7l-3-3"/>
+                  </svg>
+                </span>
+              </div>
+              <span id="invite-code-error" class="field-error"></span>
+            </div>
+
+            <button type="submit" id="btn-verify-code" class="btn-primary btn-full">
+              Validar código
+            </button>
+
+            <div id="verify-code-feedback" class="alert-box" role="status" hidden></div>
+          </form>
+
+          <!-- Passo 2: Criar senha (liberado após código válido) -->
+          <form id="complete-invite-form" novalidate hidden>
+            <div class="dashed-notice" style="cursor: default; margin-bottom: 16px;">
+              <span>
+                <span class="dashed-notice-title">✓ Código validado! Crie sua senha</span>
+                <span id="verified-invite-email" class="dashed-notice-sub"></span>
+              </span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="complete-name">Seu nome</label>
+              <div class="input-box">
+                <input
+                  type="text"
+                  id="complete-name"
+                  name="nome"
+                  class="form-control"
+                  placeholder="Nome completo"
+                  autocomplete="name"
+                  enterkeyhint="next"
+                >
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="complete-password">Nova senha</label>
+              <div class="input-box">
+                <input
+                  type="password"
+                  id="complete-password"
+                  name="password"
+                  class="form-control has-right-icon"
+                  placeholder="Mínimo 6 caracteres"
+                  autocomplete="new-password"
+                  enterkeyhint="next"
+                  required
+                  data-error="complete-password-error"
+                >
+                <button
+                  type="button"
+                  id="toggle-complete-password"
+                  class="password-toggle"
+                  aria-pressed="false"
+                  aria-label="Mostrar senha"
+                >
+                  <svg data-eye="open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  <svg data-eye="closed" hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                    <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                    <line x1="2" y1="2" x2="22" y2="22"/>
+                  </svg>
+                </button>
+              </div>
+              <span id="complete-password-error" class="field-error"></span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="complete-password-confirm">Confirmar senha</label>
+              <div class="input-box">
+                <input
+                  type="password"
+                  id="complete-password-confirm"
+                  name="confirmPassword"
+                  class="form-control"
+                  placeholder="Repita a senha"
+                  autocomplete="new-password"
+                  enterkeyhint="done"
+                  required
+                  data-error="complete-password-confirm-error"
+                >
+              </div>
+              <span id="complete-password-confirm-error" class="field-error"></span>
+            </div>
+
+            <button type="submit" id="btn-complete-invite" class="btn-primary btn-full">
+              Criar senha e entrar
+            </button>
+
+            <button
+              type="button"
+              id="btn-change-invite-code"
+              class="btn-ghost"
+              style="width: 100%; justify-content: center; margin-top: 10px;"
+            >
+              Usar outro e-mail ou código
+            </button>
+
+            <div id="complete-invite-feedback" class="alert-box" role="status" hidden></div>
+          </form>
+        </div>
+
         <footer class="auth-footer">
-          Não tem uma conta?
-          <a href="/auth/signup" class="link-green">Criar conta</a>
+          Ainda não tem um código?
+          <a href="/auth/signup" class="link-green">Solicitar acesso</a>
         </footer>
       </section>
 
@@ -218,11 +339,9 @@
               stroke-width="1.5"
             />
             <g stroke="#182230" stroke-width="1">
-              <!-- Linhas horizontais de perspectiva -->
               <line x1="58" y1="310" x2="462" y2="310"/>
               <line x1="45" y1="327" x2="475" y2="327"/>
               <line x1="31" y1="346" x2="489" y2="346"/>
-              <!-- Linhas de profundidade -->
               <line x1="125" y1="295" x2="88" y2="365"/>
               <line x1="190" y1="295" x2="174" y2="365"/>
               <line x1="260" y1="295" x2="260" y2="365" stroke="#1e2d3f"/>
@@ -230,19 +349,13 @@
               <line x1="395" y1="295" x2="432" y2="365"/>
             </g>
 
-            <!-- Sombra da peça na mesa -->
             <ellipse cx="260" cy="322" rx="108" ry="16" fill="#030508" opacity="0.65"/>
-
-            <!-- Camadas da peça 3D renderizadas via JS -->
             <g id="printer-layers-group"></g>
 
-            <!-- Bico extrusor com brilho verde -->
             <g id="printer-nozzle-group" transform="translate(260, 74)">
               <circle cx="0" cy="24" r="34" fill="url(#nozzleGlow)"/>
-              <!-- Bloco do hotend -->
               <rect x="-12" y="-34" width="24" height="22" rx="4" fill="#131c28" stroke="#243143" stroke-width="1.2"/>
               <rect x="-7" y="-12" width="14" height="10" rx="2" fill="#1b2737"/>
-              <!-- Ponta do bico -->
               <polygon points="-5,-2 5,-2 1.5,10 -1.5,10" fill="#19d98b"/>
               <circle cx="0" cy="11" r="2.6" fill="#9ff7d3"/>
             </g>
@@ -259,73 +372,6 @@
     </div>
   </main>
 
-  <!-- Modal: Primeiro Acesso de Comprador -->
-  <dialog
-    id="first-access-dialog"
-    class="access-dialog"
-    closedby="any"
-    aria-labelledby="first-access-title"
-  >
-    <div class="dialog-head">
-      <div>
-        <span class="section-kicker">PRIMEIRO ACESSO</span>
-        <h2 id="first-access-title" class="dialog-title">Comprou agora?</h2>
-      </div>
-      <button
-        type="button"
-        id="close-first-access"
-        class="dialog-close"
-        aria-label="Fechar janela"
-      >
-        ✕
-      </button>
-    </div>
-
-    <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.55;">
-      Informe o mesmo e-mail utilizado na sua compra. Se ele já estiver na nossa base de compradores, liberamos seu acesso automaticamente e enviamos seu link de entrada.
-    </p>
-
-    <form id="first-access-form" novalidate>
-      <div class="field">
-        <label class="field-label" for="buyer-email">E-mail da compra</label>
-        <div class="input-box">
-          <input
-            type="email"
-            id="buyer-email"
-            name="email"
-            class="form-control has-right-icon"
-            placeholder="seu@email.com"
-            autocomplete="email"
-            spellcheck="false"
-            enterkeyhint="done"
-            autofocus
-            required
-            data-error="buyer-email-error"
-          >
-          <span class="input-icon-right" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="4" width="20" height="16" rx="2"/>
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
-            </svg>
-          </span>
-        </div>
-        <span id="buyer-email-error" class="field-error"></span>
-      </div>
-
-      <div id="first-access-feedback" class="alert-box" role="status" hidden></div>
-
-      <div class="dialog-actions" style="margin-top: 16px;">
-        <button type="button" id="cancel-first-access" class="btn-ghost">
-          Cancelar
-        </button>
-        <button type="submit" id="btn-submit-first-access" class="btn-primary">
-          Enviar link de primeiro acesso
-        </button>
-      </div>
-    </form>
-  </dialog>
-
   <script type="module" src="/auth/login/login.js"></script>
 </body>
 </html>
-

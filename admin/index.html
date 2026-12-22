@@ -44,10 +44,13 @@
       </div>
 
       <div class="admin-hero-actions">
+        <button type="button" id="btn-jump-invites" class="btn-primary">
+          <span>🔑</span> Gerar código
+        </button>
         <button type="button" id="btn-open-buyers" class="btn-ghost">
           <span>🛒</span> Compradores
         </button>
-        <button type="button" id="btn-open-create-user" class="btn-primary">
+        <button type="button" id="btn-open-create-user" class="btn-ghost">
           <span>＋</span> Novo usuário
         </button>
       </div>
@@ -70,6 +73,81 @@
       <div class="stat-card stat-blocked">
         <span class="stat-label">Bloqueados</span>
         <span id="stat-blocked" class="stat-value">0</span>
+      </div>
+    </section>
+
+    <!-- Card de Códigos de Convite (Novo fluxo sem Google Auth) -->
+    <section id="invite-codes-section" class="access-card" style="padding: 20px; margin-bottom: 20px;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <div>
+          <span class="section-kicker" style="display:block;">ACESSO POR CÓDIGO · SEM GOOGLE AUTH</span>
+          <h2 style="font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-top:2px;">Gerar código para novo usuário</h2>
+          <p style="font-size:13px;color:var(--text-muted);margin-top:2px;">
+            Coloque o e-mail que a pessoa informou. O sistema gera um código único para ela entrar e criar a própria senha.
+          </p>
+        </div>
+      </div>
+
+      <form id="invite-form" novalidate style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end;">
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label" for="invite-email-input">E-mail da pessoa *</label>
+          <input type="email" id="invite-email-input" class="form-control" placeholder="cliente@email.com" required>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label" for="invite-name-input">Nome (opcional)</label>
+          <input type="text" id="invite-name-input" class="form-control" placeholder="Ex: João Silva">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label" for="invite-whatsapp-input">WhatsApp (opcional)</label>
+          <input type="tel" id="invite-whatsapp-input" class="form-control" placeholder="(44) 99999-9999">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label" for="invite-expiry-select">Validade</label>
+          <select id="invite-expiry-select" class="form-control">
+            <option value="7" selected>7 dias</option>
+            <option value="30">30 dias</option>
+            <option value="1">24 horas</option>
+            <option value="0">Sem validade</option>
+          </select>
+        </div>
+        <button type="submit" id="btn-generate-invite" class="btn-primary" style="min-height:44px;justify-content:center;">
+          <span>🔑</span> Gerar código
+        </button>
+      </form>
+
+      <div id="invite-error-box" class="alert-box alert-error" role="alert" hidden style="margin-top:12px;"></div>
+
+      <!-- Resultado imediato do código gerado -->
+      <div id="invite-result-box" class="dashed-notice" hidden style="margin-top:14px;cursor:default;flex-wrap:wrap;gap:14px;">
+        <div style="flex:1;min-width:220px;">
+          <span class="dashed-notice-sub" style="display:block;margin-bottom:4px;">Código gerado para <strong id="invite-result-email" style="color:#fff;"></strong>:</span>
+          <div id="invite-result-code" style="font-family:var(--font-mono);font-size:26px;font-weight:800;letter-spacing:0.1em;color:var(--accent-green);line-height:1.15;">3DSJ-XXXXXX</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="btn-copy-invite-code" class="btn-ghost">📋 Copiar código</button>
+          <button type="button" id="btn-copy-invite-msg" class="btn-primary" style="min-height:38px;padding:8px 14px;font-size:13px;">💬 Copiar mensagem</button>
+          <a id="btn-open-invite-wa" href="#" target="_blank" rel="noopener" class="btn-ghost" hidden>📲 Enviar no WhatsApp</a>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-label="Lista de códigos de convite" class="table-wrapper" style="margin-top:16px;">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th scope="col">E-mail</th>
+              <th scope="col">Nome</th>
+              <th scope="col">Código</th>
+              <th scope="col">Status</th>
+              <th scope="col">Criado / Uso</th>
+              <th scope="col">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="invites-tbody">
+            <tr>
+              <td colspan="6" class="empty-state">Carregando códigos...</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -235,7 +313,7 @@
       <div class="field">
         <label class="field-label" for="new-user-password">
           <span>Senha inicial</span>
-          <span class="field-optional">Opcional · pode usar Link Mágico</span>
+          <span class="field-optional">Opcional · ou gere um código acima</span>
         </label>
         <div class="input-box">
           <input

@@ -24,6 +24,7 @@ const state = {
   machineHourCost: 0.50,
   extraInsumosCost: 0.00,
   taxPercent: 6.0,
+  lossMarginPercent: 5.0,
   isCpfShopee: false,
   paymentMethodDirect: 'pix',
   cardFeePercentDirect: 3.5,
@@ -105,6 +106,8 @@ const elements = {
   insumosInput: document.getElementById('insumos-input'),
   machineCostInput: document.getElementById('machine-cost-input'),
   taxPercentInput: document.getElementById('tax-percent-input'),
+  lossPercentInput: document.getElementById('loss-percent-input'),
+  prodFilamentLabel: document.getElementById('prod-filament-label'),
 
   // G-Code & 3MF Dropzone
   uploadModeTabs: document.querySelectorAll('.upload-mode-tab'),
@@ -226,6 +229,16 @@ const elements = {
   historyModal: document.getElementById('history-modal'),
   closeHistoryBtn: document.getElementById('close-history-modal'),
   historyList: document.getElementById('history-list'),
+  historySearchInput: document.getElementById('history-search-input'),
+  historyChannelFilter: document.getElementById('history-channel-filter'),
+  historySortSelect: document.getElementById('history-sort-select'),
+  btnExportHistoryCsv: document.getElementById('btn-export-history-csv'),
+  btnPrintHistoryPdf: document.getElementById('btn-print-history-pdf'),
+  btnClearAllHistory: document.getElementById('btn-clear-all-history'),
+  histStatCount: document.getElementById('hist-stat-count'),
+  histStatAvgCost: document.getElementById('hist-stat-avg-cost'),
+  histStatAvgProfit: document.getElementById('hist-stat-avg-profit'),
+  histStatAvgMargin: document.getElementById('hist-stat-avg-margin'),
 
   prefsBtn: document.getElementById('btn-prefs'),
   prefsModal: document.getElementById('prefs-modal'),
@@ -235,6 +248,7 @@ const elements = {
   prefKwhInput: document.getElementById('pref-kwh-input'),
   prefTaxInput: document.getElementById('pref-tax-input'),
   prefPackagingInput: document.getElementById('pref-packaging-input'),
+  prefLossInput: document.getElementById('pref-loss-input'),
 
   toastContainer: document.getElementById('toast-container')
 };
@@ -276,10 +290,22 @@ function initializeSelectors() {
     if (elements.taxPercentInput) elements.taxPercentInput.value = prefs.defaultTaxPercent;
     if (elements.prefTaxInput) elements.prefTaxInput.value = prefs.defaultTaxPercent;
   }
-  if (prefs.defaultPackagingCost) {
+  if (prefs.defaultPackagingCost !== undefined) {
     state.packagingCost = prefs.defaultPackagingCost;
     if (elements.packagingInput) elements.packagingInput.value = prefs.defaultPackagingCost;
     if (elements.prefPackagingInput) elements.prefPackagingInput.value = prefs.defaultPackagingCost;
+  }
+  const defaultLoss =
+    prefs.defaultLossPercent !== undefined && prefs.defaultLossPercent !== null && prefs.defaultLossPercent !== ''
+      ? Number(prefs.defaultLossPercent)
+      : 5.0;
+  state.lossMarginPercent = defaultLoss;
+  if (elements.lossPercentInput) elements.lossPercentInput.value = defaultLoss;
+  if (elements.prefLossInput) elements.prefLossInput.value = defaultLoss;
+  if (elements.prodFilamentLabel) {
+    elements.prodFilamentLabel.textContent = defaultLoss > 0
+      ? `🧵 Filamento (+${defaultLoss}% perda)`
+      : '🧵 Filamento';
   }
 }
 
@@ -308,7 +334,17 @@ function syncStateFromInputs() {
   if (elements.packagingInput) state.packagingCost = parseFloat(elements.packagingInput.value) || 1.50;
   if (elements.insumosInput) state.extraInsumosCost = parseFloat(elements.insumosInput.value) || 0;
   if (elements.machineCostInput) state.machineHourCost = parseFloat(elements.machineCostInput.value) || 0.50;
-  if (elements.taxPercentInput) state.taxPercent = parseFloat(elements.taxPercentInput.value) || 6.0;
+  if (elements.taxPercentInput) state.taxPercent = parseFloat(elements.taxPercentInput.value) || 0;
+  if (elements.lossPercentInput) {
+    const rawLoss = elements.lossPercentInput.value.trim();
+    state.lossMarginPercent = rawLoss === '' ? 5.0 : Math.max(0, parseFloat(rawLoss) || 0);
+  }
+  if (elements.prodFilamentLabel) {
+    elements.prodFilamentLabel.textContent =
+      state.lossMarginPercent > 0
+        ? `🧵 Filamento (+${state.lossMarginPercent}% perda)`
+        : '🧵 Filamento';
+  }
 
   // Lote / Kit
   if (elements.batchQtyInput) state.quantity = parseInt(elements.batchQtyInput.value, 10) || 1;
@@ -1503,6 +1539,11 @@ function resetCalculation() {
   if (elements.mlPkgWidth) elements.mlPkgWidth.value = '';
   if (elements.mlPkgHeight) elements.mlPkgHeight.value = '';
   if (elements.mlPkgExtraGrams) elements.mlPkgExtraGrams.value = '';
+  if (elements.lossPercentInput) {
+    const defLoss = engine.preferences.defaultLossPercent ?? 5.0;
+    state.lossMarginPercent = defLoss;
+    elements.lossPercentInput.value = defLoss;
+  }
   if (elements.cardFeeInput) elements.cardFeeInput.value = '3.5';
   if (elements.promoDiscountInput) elements.promoDiscountInput.value = '10';
 
@@ -1513,24 +1554,136 @@ function resetCalculation() {
   showToast('Campos limpos! Pronta para nova peça.', '🔄');
 }
 
-// Histórico de Peças Salvas
+// ================= HISTÓRICO PROFISSIONAL & EXPORTAÇÃO DE CUSTOS =================
+function normalizeHistoryItem(raw) {
+  const s = raw?.state || {};
+  const qty = Math.max(1, parseInt(s.quantity, 10) || 1);
+  const price = Number(raw?.salePrice ?? s.salePrice ?? 0);
+  const prodEq = engine.computeProductionEquation(s, qty, s.batchPackagingType || 'single');
+  const kitInputs = {
+    ...s,
+    weightGrams: prodEq.totalWeightGrams,
+    printHours: Math.floor(prodEq.totalPrintHours),
+    printMinutes: Math.round((prodEq.totalPrintHours % 1) * 60),
+    packagingCost: prodEq.effectivePackagingCost,
+    extraInsumosCost: prodEq.totalInsumosCost,
+    lossMarginPercent: s.lossMarginPercent ?? 5.0,
+  };
+  const r = raw?.breakdown ? null : engine.computeCostsForPrice(price, kitInputs);
+  const breakdown = raw?.breakdown || {
+    quantity: qty,
+    weightGrams: prodEq.totalWeightGrams,
+    billableWeightGrams: r?.shippingMeta?.billableGrams ?? prodEq.totalWeightGrams,
+    totalHours: r?.totalHours ?? prodEq.totalPrintHours,
+    filamentType: (s.filamentType || 'pla').toUpperCase(),
+    filamentPriceKg: Number(s.filamentPriceKg) || 80,
+    lossMarginPercent: Number(s.lossMarginPercent ?? 5.0),
+    filamentCost: r?.filamentCost ?? prodEq.totalFilamentCost,
+    electricityCost: r?.electricityCost ?? prodEq.totalElectricityCost,
+    packagingCost: r?.packagingCost ?? prodEq.effectivePackagingCost,
+    insumosCost: r?.insumosCost ?? prodEq.totalInsumosCost,
+    depreciationCost: r?.depreciationCost ?? prodEq.totalDepreciationCost,
+    totalProductionCost: r?.directProductionCost ?? prodEq.totalProductionCost,
+    taxPercent: Number(s.taxPercent) || 0,
+    taxesCost: r?.taxesCost ?? 0,
+    marketplaceFee: r?.marketplaceFee ?? 0,
+    shippingCost: r?.shippingCost ?? 0,
+    totalDeductions: r?.totalDeductions ?? 0,
+  };
+
+  return {
+    ...raw,
+    createdAtTs: Number(raw?.createdAtTs) || Number(raw?.id) || Date.now(),
+    name: raw?.name || s.productName || 'Peça Impressa 3D',
+    marketplaceKey: s.marketplaceKey || 'ml_premium',
+    marketplaceName: raw?.marketplaceName || MARKETPLACE_CONFIG[s.marketplaceKey]?.name || 'Marketplace',
+    salePrice: price,
+    netProfit: Number(raw?.netProfit ?? r?.netProfit ?? 0),
+    netMargin: Number(raw?.netMargin ?? r?.netMarginPercent ?? 0),
+    breakdown,
+  };
+}
+
+function getFilteredHistoryItems() {
+  const query = (elements.historySearchInput?.value || '').trim().toLowerCase();
+  const channel = elements.historyChannelFilter?.value || 'all';
+  const sort = elements.historySortSelect?.value || 'newest';
+
+  const list = savedCalculations
+    .map(normalizeHistoryItem)
+    .filter((item) => {
+      if (channel === 'ml' && !item.marketplaceKey.startsWith('ml_')) return false;
+      if (channel === 'shopee' && !item.marketplaceKey.startsWith('shopee_')) return false;
+      if (channel === 'tiktok' && item.marketplaceKey !== 'tiktok_shop') return false;
+      if (channel === 'direta' && item.marketplaceKey !== 'venda_direta') return false;
+      if (!query) return true;
+      return (
+        item.name.toLowerCase().includes(query) ||
+        item.marketplaceName.toLowerCase().includes(query) ||
+        (item.breakdown.filamentType || '').toLowerCase().includes(query)
+      );
+    });
+
+  if (sort === 'profit_desc') list.sort((a, b) => b.netProfit - a.netProfit);
+  else if (sort === 'margin_desc') list.sort((a, b) => b.netMargin - a.netMargin);
+  else if (sort === 'cost_desc') list.sort((a, b) => b.breakdown.totalProductionCost - a.breakdown.totalProductionCost);
+  else if (sort === 'price_desc') list.sort((a, b) => b.salePrice - a.salePrice);
+  else list.sort((a, b) => b.createdAtTs - a.createdAtTs);
+
+  return list;
+}
+
 function saveCalculation() {
   syncStateFromInputs();
   if (!hasActiveProduct(state)) {
     showToast('Suba um arquivo ou preencha os dados da peça antes de salvar.', '⚠️');
     return;
   }
-  const result = engine.computeCostsForPrice(state.salePrice, state);
+
+  const prodEq = engine.computeProductionEquation(state, state.quantity, state.batchPackagingType);
+  const kitInputs = {
+    ...state,
+    weightGrams: prodEq.totalWeightGrams,
+    printHours: Math.floor(prodEq.totalPrintHours),
+    printMinutes: Math.round((prodEq.totalPrintHours % 1) * 60),
+    packagingCost: prodEq.effectivePackagingCost,
+    extraInsumosCost: prodEq.totalInsumosCost,
+    lossMarginPercent: state.lossMarginPercent,
+  };
+  const result = engine.computeCostsForPrice(state.salePrice, kitInputs);
+  const now = Date.now();
 
   const item = {
-    id: Date.now().toString(),
-    date: new Date().toLocaleDateString('pt-BR') + ' ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    id: String(now),
+    createdAtTs: now,
+    date: new Date(now).toLocaleDateString('pt-BR') + ' ' + new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
     name: state.productName || 'Peça Impressa 3D',
     state: { ...state },
     salePrice: state.salePrice,
     netProfit: result.netProfit,
     netMargin: result.netMarginPercent,
-    marketplaceName: MARKETPLACE_CONFIG[state.marketplaceKey]?.name || 'Marketplace'
+    marketplaceKey: state.marketplaceKey,
+    marketplaceName: MARKETPLACE_CONFIG[state.marketplaceKey]?.name || 'Marketplace',
+    breakdown: {
+      quantity: state.quantity,
+      weightGrams: prodEq.totalWeightGrams,
+      billableWeightGrams: result.shippingMeta?.billableGrams ?? prodEq.totalWeightGrams,
+      totalHours: result.totalHours,
+      filamentType: (state.filamentType || 'pla').toUpperCase(),
+      filamentPriceKg: state.filamentPriceKg,
+      lossMarginPercent: state.lossMarginPercent,
+      filamentCost: result.filamentCost,
+      electricityCost: result.electricityCost,
+      packagingCost: result.packagingCost,
+      insumosCost: result.insumosCost,
+      depreciationCost: result.depreciationCost,
+      totalProductionCost: result.directProductionCost,
+      taxPercent: state.taxPercent,
+      taxesCost: result.taxesCost,
+      marketplaceFee: result.marketplaceFee,
+      shippingCost: result.shippingCost,
+      totalDeductions: result.totalDeductions,
+    },
   };
 
   savedCalculations.unshift(item);
@@ -1540,61 +1693,370 @@ function saveCalculation() {
     console.warn(e);
   }
 
-  showToast(`Cálculo de "${item.name}" salvo com sucesso!`, '💾');
+  showToast(`Cálculo de "${item.name}" salvo com custos completos!`, '💾');
 }
 
 function renderHistory() {
   if (!elements.historyList) return;
 
-  if (savedCalculations.length === 0) {
+  const items = getFilteredHistoryItems();
+
+  // Atualiza cards de resumo
+  if (elements.histStatCount) elements.histStatCount.textContent = String(items.length);
+  if (items.length === 0) {
+    if (elements.histStatAvgCost) elements.histStatAvgCost.textContent = 'R$ 0,00';
+    if (elements.histStatAvgProfit) elements.histStatAvgProfit.textContent = 'R$ 0,00';
+    if (elements.histStatAvgMargin) elements.histStatAvgMargin.textContent = '0,0%';
     elements.historyList.innerHTML = `
-      <div style="text-align: center; color: var(--text-dim); padding: 30px; font-size: 13px; line-height: 1.6;">
-        Nenhum cálculo salvo ainda.<br>Clique em "Salvar Peça" para manter seus orçamentos guardados!
+      <div style="text-align: center; color: var(--text-dim); padding: 36px 16px; font-size: 13px; line-height: 1.6; border: 1px dashed var(--border-subtle); border-radius: 12px;">
+        ${savedCalculations.length === 0
+          ? 'Nenhum cálculo salvo ainda.<br>Clique em <strong>"Salvar Peça"</strong> para guardar orçamentos com todos os custos de produção!'
+          : 'Nenhuma peça corresponde aos filtros de busca atuais.'}
       </div>
     `;
     return;
   }
 
-  elements.historyList.innerHTML = savedCalculations.map(item => `
-    <div class="history-item" data-load-id="${item.id}">
-      <div>
-        <div class="history-name">${item.name}</div>
-        <div class="history-meta">${item.marketplaceName} · ${item.state.weightGrams}g · ${item.date}</div>
-      </div>
-      <div style="display:flex; align-items:center; gap: 14px;">
-        <div>
-          <div class="history-profit">${engine.formatCurrency(item.netProfit)}</div>
-          <div style="font-size: 12px; font-weight: 700; color: var(--accent-green); text-align: right;">${item.netMargin.toFixed(1)}% margem</div>
+  const avgCost = items.reduce((acc, i) => acc + i.breakdown.totalProductionCost, 0) / items.length;
+  const avgProfit = items.reduce((acc, i) => acc + i.netProfit, 0) / items.length;
+  const avgMargin = items.reduce((acc, i) => acc + i.netMargin, 0) / items.length;
+  if (elements.histStatAvgCost) elements.histStatAvgCost.textContent = engine.formatCurrency(avgCost);
+  if (elements.histStatAvgProfit) elements.histStatAvgProfit.textContent = engine.formatCurrency(avgProfit);
+  if (elements.histStatAvgMargin) elements.histStatAvgMargin.textContent = `${avgMargin.toFixed(1)}%`;
+
+  elements.historyList.innerHTML = items.map((item) => {
+    const b = item.breakdown;
+    const mc = engine.getMarginClassification(item.netMargin);
+    const totalMin = Math.round((Number(b.totalHours) || 0) * 60);
+    const timeStr = `${Math.floor(totalMin / 60)}h ${totalMin % 60}m`;
+    const qtyBadge = b.quantity > 1 ? ` · Kit ${b.quantity}x` : '';
+    const lossStr = `${Number(b.lossMarginPercent ?? 5).toFixed(0)}%`;
+
+    return `
+      <article class="history-pro-card">
+        <div class="history-pro-top">
+          <div style="min-width:0;flex:1;">
+            <div class="history-pro-title">${escapeHtmlText(item.name)}</div>
+            <div class="history-pro-meta">
+              ${escapeHtmlText(item.marketplaceName)}${qtyBadge} · ${escapeHtmlText(b.filamentType)} · ${Number(b.weightGrams || 0).toFixed(1).replace(/\.0$/, '')}g · ${timeStr} · ${escapeHtmlText(item.date)}
+            </div>
+          </div>
+          <div class="history-pro-price-group">
+            <div class="history-pro-metric">
+              <span class="history-pro-metric-lbl">Venda</span>
+              <strong class="history-pro-metric-val" style="color:#fff;">${engine.formatCurrency(item.salePrice)}</strong>
+            </div>
+            <div class="history-pro-metric">
+              <span class="history-pro-metric-lbl">Lucro Líq.</span>
+              <strong class="history-pro-metric-val" style="color:${item.netProfit >= 0 ? 'var(--accent-green)' : 'var(--accent-red)'};">${engine.formatCurrency(item.netProfit)}</strong>
+            </div>
+            <span class="history-pro-badge" style="color:${mc.color};background:${mc.bg};">
+              ${item.netMargin.toFixed(1)}% · ${mc.label}
+            </span>
+          </div>
         </div>
-        <button class="btn-ghost delete-hist-btn" data-delete-id="${item.id}" style="padding: 4px 8px; font-size: 12px; color: var(--accent-red);" title="Excluir">
-          ✕
-        </button>
-      </div>
-    </div>
-  `).join('');
 
-  elements.historyList.querySelectorAll('.history-item').forEach(el => {
-    el.addEventListener('click', (e) => {
-      if (e.target.closest('.delete-hist-btn')) return;
-      const id = el.getAttribute('data-load-id');
-      loadCalculation(id);
-    });
+        <div class="history-pro-costs">
+          <div class="history-cost-chip">
+            <span>Filamento (+${lossStr} perda)</span>
+            <strong>${engine.formatCurrency(b.filamentCost)}</strong>
+          </div>
+          <div class="history-cost-chip">
+            <span>Energia elétrica</span>
+            <strong>${engine.formatCurrency(b.electricityCost)}</strong>
+          </div>
+          <div class="history-cost-chip">
+            <span>Embalagem</span>
+            <strong>${engine.formatCurrency(b.packagingCost)}</strong>
+          </div>
+          <div class="history-cost-chip">
+            <span>Insumos extras</span>
+            <strong>${engine.formatCurrency(b.insumosCost)}</strong>
+          </div>
+          <div class="history-cost-chip">
+            <span>Bico / Máquina</span>
+            <strong>${engine.formatCurrency(b.depreciationCost)}</strong>
+          </div>
+          <div class="history-cost-chip is-total">
+            <span>Custo Total Produção</span>
+            <strong>${engine.formatCurrency(b.totalProductionCost)}</strong>
+          </div>
+          <div class="history-cost-chip">
+            <span>Taxas + Frete</span>
+            <strong>${engine.formatCurrency((b.marketplaceFee || 0) + (b.shippingCost || 0))}</strong>
+          </div>
+          <div class="history-cost-chip">
+            <span>Imposto (${Number(b.taxPercent || 0).toFixed(1)}%)</span>
+            <strong>${engine.formatCurrency(b.taxesCost)}</strong>
+          </div>
+        </div>
+
+        <div class="history-pro-actions">
+          <button type="button" class="hist-row-btn is-load" data-load-id="${escapeHtmlText(item.id)}">📂 Carregar</button>
+          <button type="button" class="hist-row-btn" data-copy-id="${escapeHtmlText(item.id)}">📋 Copiar resumo</button>
+          <button type="button" class="hist-row-btn is-del" data-delete-id="${escapeHtmlText(item.id)}">🗑️ Excluir</button>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  elements.historyList.querySelectorAll('[data-load-id]').forEach((btn) => {
+    btn.addEventListener('click', () => loadCalculation(btn.getAttribute('data-load-id')));
   });
-
-  elements.historyList.querySelectorAll('.delete-hist-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const id = btn.getAttribute('data-delete-id');
-      deleteCalculation(id);
-    });
+  elements.historyList.querySelectorAll('[data-copy-id]').forEach((btn) => {
+    btn.addEventListener('click', () => copyHistoryItemSummary(btn.getAttribute('data-copy-id')));
+  });
+  elements.historyList.querySelectorAll('[data-delete-id]').forEach((btn) => {
+    btn.addEventListener('click', () => deleteCalculation(btn.getAttribute('data-delete-id')));
   });
 }
 
+function formatBrNumber(value, decimals = 2) {
+  return Number(value || 0).toFixed(decimals).replace('.', ',');
+}
+
+function escapeCsvCell(value) {
+  const s = String(value ?? '').replace(/\r?\n/g, ' ');
+  if (/[;"\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function exportHistoryToCsv() {
+  const items = getFilteredHistoryItems();
+  if (!items.length) {
+    showToast('Não há itens no histórico para exportar.', '⚠️');
+    return;
+  }
+
+  const headers = [
+    'Data',
+    'Nome da Peça',
+    'Canal',
+    'Qtd/Kit',
+    'Material',
+    'Preço Filamento (R$/kg)',
+    'Peso Peça (g)',
+    'Perda (%)',
+    'Peso Cobrado ML (g)',
+    'Tempo Impressão (h)',
+    'Custo Filamento (R$)',
+    'Custo Energia (R$)',
+    'Custo Embalagem (R$)',
+    'Custo Insumos Extras (R$)',
+    'Custo Bico/Máquina (R$)',
+    'Custo Total Produção (R$)',
+    'Imposto (%)',
+    'Custo Imposto (R$)',
+    'Taxa/Comissão Canal (R$)',
+    'Frete/Envio (R$)',
+    'Total Deduções (R$)',
+    'Preço de Venda (R$)',
+    'Lucro Líquido (R$)',
+    'Margem Líquida (%)',
+  ];
+
+  const rows = items.map((item) => {
+    const b = item.breakdown;
+    return [
+      item.date,
+      item.name,
+      item.marketplaceName,
+      b.quantity,
+      b.filamentType,
+      formatBrNumber(b.filamentPriceKg),
+      formatBrNumber(b.weightGrams, 1),
+      formatBrNumber(b.lossMarginPercent, 1),
+      formatBrNumber(b.billableWeightGrams, 0),
+      formatBrNumber(b.totalHours, 2),
+      formatBrNumber(b.filamentCost),
+      formatBrNumber(b.electricityCost),
+      formatBrNumber(b.packagingCost),
+      formatBrNumber(b.insumosCost),
+      formatBrNumber(b.depreciationCost),
+      formatBrNumber(b.totalProductionCost),
+      formatBrNumber(b.taxPercent, 1),
+      formatBrNumber(b.taxesCost),
+      formatBrNumber(b.marketplaceFee),
+      formatBrNumber(b.shippingCost),
+      formatBrNumber(b.totalDeductions),
+      formatBrNumber(item.salePrice),
+      formatBrNumber(item.netProfit),
+      formatBrNumber(item.netMargin, 1),
+    ].map(escapeCsvCell).join(';');
+  });
+
+  // Linha de totais para conferência rápida no Excel
+  const sum = (fn) => items.reduce((acc, i) => acc + Number(fn(i) || 0), 0);
+  const totalRow = [
+    'TOTAIS',
+    `${items.length} peças`,
+    '', '', '', '',
+    formatBrNumber(sum((i) => i.breakdown.weightGrams), 1),
+    '', '',
+    formatBrNumber(sum((i) => i.breakdown.totalHours), 2),
+    formatBrNumber(sum((i) => i.breakdown.filamentCost)),
+    formatBrNumber(sum((i) => i.breakdown.electricityCost)),
+    formatBrNumber(sum((i) => i.breakdown.packagingCost)),
+    formatBrNumber(sum((i) => i.breakdown.insumosCost)),
+    formatBrNumber(sum((i) => i.breakdown.depreciationCost)),
+    formatBrNumber(sum((i) => i.breakdown.totalProductionCost)),
+    '',
+    formatBrNumber(sum((i) => i.breakdown.taxesCost)),
+    formatBrNumber(sum((i) => i.breakdown.marketplaceFee)),
+    formatBrNumber(sum((i) => i.breakdown.shippingCost)),
+    formatBrNumber(sum((i) => i.breakdown.totalDeductions)),
+    formatBrNumber(sum((i) => i.salePrice)),
+    formatBrNumber(sum((i) => i.netProfit)),
+    '',
+  ].map(escapeCsvCell).join(';');
+
+  const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(';'), ...rows, totalRow].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const today = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `historico-custos-3dsj-${today}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Planilha exportada com ${items.length} peça(s) e custos de produção!`, '📥');
+}
+
+function printHistoryReport() {
+  const items = getFilteredHistoryItems();
+  if (!items.length) {
+    showToast('Não há itens no histórico para imprimir.', '⚠️');
+    return;
+  }
+
+  const totalProd = items.reduce((acc, i) => acc + i.breakdown.totalProductionCost, 0);
+  const totalSales = items.reduce((acc, i) => acc + i.salePrice, 0);
+  const totalProfit = items.reduce((acc, i) => acc + i.netProfit, 0);
+  const rowsHtml = items.map((item) => {
+    const b = item.breakdown;
+    return `
+      <tr>
+        <td><strong>${escapeHtmlText(item.name)}</strong><br><small>${escapeHtmlText(item.date)} · ${escapeHtmlText(item.marketplaceName)}</small></td>
+        <td>${b.quantity}x</td>
+        <td>${Number(b.weightGrams || 0).toFixed(0)}g</td>
+        <td>${engine.formatCurrency(b.filamentCost)}<br><small>(+${Number(b.lossMarginPercent ?? 5).toFixed(0)}%)</small></td>
+        <td>${engine.formatCurrency(b.electricityCost)}</td>
+        <td>${engine.formatCurrency(b.packagingCost + b.insumosCost + b.depreciationCost)}</td>
+        <td><strong>${engine.formatCurrency(b.totalProductionCost)}</strong></td>
+        <td>${engine.formatCurrency(b.marketplaceFee + b.shippingCost + b.taxesCost)}</td>
+        <td>${engine.formatCurrency(item.salePrice)}</td>
+        <td style="color:${item.netProfit >= 0 ? '#0f766e' : '#b91c1c'};font-weight:700;">${engine.formatCurrency(item.netProfit)} (${item.netMargin.toFixed(1)}%)</td>
+      </tr>
+    `;
+  }).join('');
+
+  const win = window.open('', '_blank', 'width=1100,height=780');
+  if (!win) {
+    showToast('Permita pop-ups para abrir o relatório de impressão/PDF.', '⚠️');
+    return;
+  }
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+    <head>
+      <meta charset="UTF-8">
+      <title>Relatório de Custos e Precificações — 3DSJ</title>
+      <style>
+        body { font-family: Arial, sans-serif; color: #111827; padding: 24px; }
+        h1 { margin: 0 0 4px; font-size: 20px; }
+        .sub { color: #4b5563; font-size: 12px; margin-bottom: 16px; }
+        .summary { display: flex; gap: 16px; margin-bottom: 18px; }
+        .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 14px; flex: 1; }
+        .box span { display: block; font-size: 11px; color: #6b7280; text-transform: uppercase; }
+        .box strong { font-size: 16px; }
+        table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; vertical-align: top; }
+        th { background: #f3f4f6; font-weight: 700; }
+        small { color: #6b7280; font-size: 10px; }
+        @media print { button { display: none; } body { padding: 0; } }
+      </style>
+    </head>
+    <body>
+      <h1>3DSJ Precificadora — Relatório de Custos de Produção</h1>
+      <div class="sub">Gerado em ${new Date().toLocaleString('pt-BR')} · ${items.length} item(ns)</div>
+      <div class="summary">
+        <div class="box"><span>Custo Total Produção</span><strong>${engine.formatCurrency(totalProd)}</strong></div>
+        <div class="box"><span>Soma Preços de Venda</span><strong>${engine.formatCurrency(totalSales)}</strong></div>
+        <div class="box"><span>Lucro Líquido Total</span><strong>${engine.formatCurrency(totalProfit)}</strong></div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Peça / Canal</th>
+            <th>Qtd</th>
+            <th>Peso</th>
+            <th>Filamento</th>
+            <th>Energia</th>
+            <th>Emb./Ins./Bico</th>
+            <th>Custo Prod.</th>
+            <th>Taxas/Frete/Imp.</th>
+            <th>Venda</th>
+            <th>Lucro (%)</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <script>window.onload = () => window.print();</script>
+    </body>
+    </html>
+  `);
+  win.document.close();
+}
+
+function copyHistoryItemSummary(id) {
+  const raw = savedCalculations.find((x) => String(x.id) === String(id));
+  if (!raw) return;
+  const item = normalizeHistoryItem(raw);
+  const b = item.breakdown;
+  const text = [
+    `📦 *${item.name}* (${item.marketplaceName})`,
+    `• Peso: ${Number(b.weightGrams || 0).toFixed(1)}g (${b.filamentType}) · Perda: ${Number(b.lossMarginPercent ?? 5)}%`,
+    `• Filamento: ${engine.formatCurrency(b.filamentCost)} | Energia: ${engine.formatCurrency(b.electricityCost)}`,
+    `• Embalagem: ${engine.formatCurrency(b.packagingCost)} | Insumos: ${engine.formatCurrency(b.insumosCost)} | Bico/Máq.: ${engine.formatCurrency(b.depreciationCost)}`,
+    `• *Custo Total Produção: ${engine.formatCurrency(b.totalProductionCost)}*`,
+    `• Taxas/Frete: ${engine.formatCurrency(b.marketplaceFee + b.shippingCost)} | Imposto: ${engine.formatCurrency(b.taxesCost)}`,
+    `• Preço de Venda: ${engine.formatCurrency(item.salePrice)}`,
+    `• *Lucro Líquido: ${engine.formatCurrency(item.netProfit)} (${item.netMargin.toFixed(1)}%)*`,
+  ].join('\n');
+
+  navigator.clipboard?.writeText(text).then(
+    () => showToast('Resumo com custos copiado!', '📋'),
+    () => showToast('Não foi possível copiar automaticamente.', '⚠️')
+  );
+}
+
+function clearAllHistory() {
+  if (!savedCalculations.length) return;
+  if (!window.confirm(`Deseja apagar todos os ${savedCalculations.length} cálculos salvos no histórico?`)) {
+    return;
+  }
+  savedCalculations = [];
+  try {
+    localStorage.removeItem(getHistoryStorageKey());
+  } catch (e) {
+    console.warn(e);
+  }
+  renderHistory();
+  showToast('Histórico limpo com sucesso.', '🗑️');
+}
+
 function loadCalculation(id) {
-  const item = savedCalculations.find(x => x.id === id);
+  const item = savedCalculations.find(x => String(x.id) === String(id));
   if (!item) return;
 
   Object.assign(state, item.state);
+  if (state.lossMarginPercent === undefined || state.lossMarginPercent === null) {
+    state.lossMarginPercent = engine.preferences.defaultLossPercent ?? 5.0;
+  }
 
   if (elements.productNameInput) elements.productNameInput.value = state.productName;
   if (elements.salePriceInput) elements.salePriceInput.value = state.salePrice;
@@ -1602,6 +2064,7 @@ function loadCalculation(id) {
   if (elements.weightInput) elements.weightInput.value = state.weightGrams;
   if (elements.filamentSelect) elements.filamentSelect.value = state.filamentType;
   if (elements.filamentPriceInput) elements.filamentPriceInput.value = state.filamentPriceKg;
+  if (elements.lossPercentInput) elements.lossPercentInput.value = state.lossMarginPercent;
   if (elements.hoursInput) elements.hoursInput.value = state.printHours;
   if (elements.minutesInput) elements.minutesInput.value = state.printMinutes;
   if (elements.printerSelect) elements.printerSelect.value = state.printerId;
@@ -2058,6 +2521,7 @@ function setupEventListeners() {
     elements.insumosInput,
     elements.machineCostInput,
     elements.taxPercentInput,
+    elements.lossPercentInput,
     elements.batchQtyInput,
     elements.cardFeeInput,
     elements.mlCustomShippingInput,
@@ -2111,6 +2575,25 @@ function setupEventListeners() {
     });
   }
 
+  if (elements.historySearchInput) {
+    elements.historySearchInput.addEventListener('input', renderHistory);
+  }
+  if (elements.historyChannelFilter) {
+    elements.historyChannelFilter.addEventListener('change', renderHistory);
+  }
+  if (elements.historySortSelect) {
+    elements.historySortSelect.addEventListener('change', renderHistory);
+  }
+  if (elements.btnExportHistoryCsv) {
+    elements.btnExportHistoryCsv.addEventListener('click', exportHistoryToCsv);
+  }
+  if (elements.btnPrintHistoryPdf) {
+    elements.btnPrintHistoryPdf.addEventListener('click', printHistoryReport);
+  }
+  if (elements.btnClearAllHistory) {
+    elements.btnClearAllHistory.addEventListener('click', clearAllHistory);
+  }
+
   if (elements.prefsBtn && elements.prefsModal) {
     elements.prefsBtn.addEventListener('click', () => {
       elements.prefsModal.classList.add('active');
@@ -2129,7 +2612,11 @@ function setupEventListeners() {
         defaultPrinterId: elements.prefPrinterSelect ? elements.prefPrinterSelect.value : 'bambu-p1s',
         defaultKwhCost: parseFloat(elements.prefKwhInput?.value) || 0.85,
         defaultTaxPercent: parseFloat(elements.prefTaxInput?.value) || 6.0,
-        defaultPackagingCost: parseFloat(elements.prefPackagingInput?.value) || 1.50
+        defaultPackagingCost: parseFloat(elements.prefPackagingInput?.value) || 1.50,
+        defaultLossPercent:
+          elements.prefLossInput && elements.prefLossInput.value.trim() !== ''
+            ? Math.max(0, parseFloat(elements.prefLossInput.value) || 0)
+            : 5.0,
       };
       engine.savePreferences(newPrefs);
       elements.prefsModal.classList.remove('active');
